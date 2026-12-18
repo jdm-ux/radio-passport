@@ -360,14 +360,14 @@ const clip = (t, n) => t && t.length > n ? t.slice(0, n - 10).replace(/\s+\S*$/,
 
 const AIC_FIELDS = 'id,title,image_id,artist_title,artist_display,date_display,place_of_origin,medium_display,dimensions,credit_line,description,short_description,classification_title,department_title,style_title';
 
-async function aicSearch(kind, term) {
-  const key = `aic2:${kind}:${term.toLowerCase()}`;
+async function aicSearch(kind, term, page = 1) {
+  const key = `aic2:${kind}:${term.toLowerCase()}${page > 1 ? ':' + page : ''}`;
   const hit = cacheGet(key);
   if (hit !== undefined) return hit;
   const pd = { term: { is_public_domain: true } }, img = { exists: { field: 'image_id' } };
   const q = kind === 'keyword'
-    ? { q: term, query: { bool: { must: [pd, img] } }, fields: AIC_FIELDS, limit: 40 }
-    : { query: { bool: { must: [{ match: { place_of_origin: term } }, pd, img] } }, fields: AIC_FIELDS, limit: 40 };
+    ? { q: term, query: { bool: { must: [pd, img] } }, fields: AIC_FIELDS, limit: 40, page }
+    : { query: { bool: { must: [{ match: { place_of_origin: term } }, pd, img] } }, fields: AIC_FIELDS, limit: 40, page };
   try {
     const d = await getJSON(`https://api.artic.edu/api/v1/artworks/search?params=${encodeURIComponent(JSON.stringify(q))}`);
     const iiif = (d.config && d.config.iiif_url) || 'https://www.artic.edu/iiif/2';
@@ -386,7 +386,7 @@ async function aicSearch(kind, term) {
   } catch (e) { console.warn('AIC search failed', e.message); return null; } // not cached: may recover
 }
 
-async function metSearch(kind, country, seed) {
+async function metSearch(kind, country, seed, exclude = new Set()) {
   try {
     const key = `met2:${kind}:${country}`;
     let found = cacheGet(key);
@@ -398,8 +398,9 @@ async function metSearch(kind, country, seed) {
       cacheSet(key, found, CONFIG.INFO_CACHE_DAYS * DAY);
     }
     if (!found.ids.length) return null;
-    for (let i = 0; i < 4; i++) {
-      const id = seedPick(found.ids, seed + ':' + i);
+    const ids = found.ids.filter(id => !exclude.has(`met:${id}`));
+    for (let i = 0; i < 4 && ids.length; i++) {
+      const id = seedPick(ids, seed + ':' + i);
       const ok = 'meto2:' + id;
       let o = cacheGet(ok);
       if (o === undefined) {
@@ -413,23 +414,31 @@ async function metSearch(kind, country, seed) {
         } : null;
         cacheSet(ok, o, CONFIG.INFO_CACHE_DAYS * DAY);
       }
-      if (o) return { ...o, why: { kind: 'met-' + kind, place: country, total: found.total } };
+      if (o && !exclude.has(o.link)) return { ...o, why: { kind: 'met-' + kind, place: country, total: found.total } };
     }
   } catch (e) { console.warn('Met search failed', e.message); }
   return null;
 }
 
-/** A public-domain artwork connected to the station's city or country, with a `why`. */
-export async function getArtwork(countryName, seed, city = '') {
+/** A public-domain artwork connected to the station's city or country, with a `why`.
+ *  `exclude` holds links of artworks the player already has, so nobody gets the same piece twice;
+ *  `pages` lets the gallery dig further into big collections (40 works per page). */
+export async function getArtwork(countryName, seed, city = '', { exclude = new Set(), pages = 1 } = {}) {
   const tries = [];
-  if (city && city.toLowerCase() !== countryName.toLowerCase()) tries.push(['city', city]);
-  tries.push(['origin', countryName], ['keyword', countryName]);
-  for (const [kind, term] of tries) {
-    const r = await aicSearch(kind, term);
+  if (city && city.toLowerCase() !== countryName.toLowerCase()) tries.push(['city', city, 1]);
+  for (let pg = 1; pg <= pages; pg++) tries.push(['origin', countryName, pg]);
+  tries.push(['keyword', countryName, 1]);
+  for (let i = 0; i < tries.length; i++) {
+    const [kind, term, pg] = tries[i];
+    const r = await aicSearch(kind, term, pg);
     if (r === null) break; // AIC unreachable: go to The Met
-    if (r.list.length) return { ...seedPick(r.list, seed), why: { kind, place: term, total: r.total } };
+    const fresh = r.list.filter(a => !exclude.has(a.link));
+    if (fresh.length) return { ...seedPick(fresh, seed), why: { kind, place: term, total: r.total } };
+    if (kind === 'origin' && r.list.length < 40) while (tries[i + 1] && tries[i + 1][0] === 'origin') i++; // no more pages
   }
-  return (await metSearch('geo', countryName, seed)) || (await metSearch('keyword', countryName, seed)) || null;
+  const ex = new Set(exclude);
+  for (const l of exclude) { const m = /metmuseum\.org\/art\/collection\/search\/(\d+)/.exec(l); if (m) ex.add('met:' + m[1]); }
+  return (await metSearch('geo', countryName, seed, ex)) || (await metSearch('keyword', countryName, seed, ex)) || null;
 }
 
 // ── Nager.Date ───────────────────────────────────────────────

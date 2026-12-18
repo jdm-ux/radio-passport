@@ -58,6 +58,11 @@ Then open <http://localhost:8000>. A local server uses a separate save from doub
 5. **Stamp it.** You get a postcard with the station, city, a Wikipedia blurb, a public-domain artwork
    and a snapshot of the moment ("Heard 2:14 a.m. local · fog · 39 °F"). Click **ⓘ About this artwork**
    for the artist, date, medium, dimensions, museum notes, and why that piece was chosen.
+   You never get the same artwork twice. Every 10 minutes of live radio from one country also adds
+   another piece from there to the passport's **Gallery**.
+   **Rarity** comes from how many people have played or voted for the station in Radio Browser:
+   legendary under 8, rare under 40, uncommon under 200, common above. Rarer stations are a little
+   harder to tune and pay more miles.
 6. **Dead signals.** A stream gets 10 s to start, and one more try. If it still won't play, it's off
    the air: another station from that country drifts onto the same frequency and starts playing
    (up to twice per frequency). Stations that were dead for you are skipped for the next few days.
@@ -139,17 +144,19 @@ exported. After 5+ new stamps and 14 days without a backup, the game gives you a
 
 ## Sync across devices (optional sign-in)
 
-Players never have to sign in. If you set this up, Settings gets a "Sync across devices" section: a player types their
-email, gets a 6-digit code, and from then on the same passport follows them to every device where they sign in.
-Once someone has 5 stamps, the side panel shows one small "Play on more than one device?" card. Closing it hides it for good.
+Players never have to sign in. If you set this up, Settings gets a "Sync across devices" section where a player can
+create an account (email + password) or sign in, and from then on the same passport follows them to every device where
+they sign in. Once someone has 5 stamps, the side panel shows one small "Play on more than one device?" card. Closing it
+hides it for good.
 
 How it behaves:
 - Signing in on a device with an empty passport loads the saved one. Signing in with a passport on both sides asks which to keep.
 - Changes upload at most every 30 seconds while playing, and right away when you leave the page.
 - Opening the game, or coming back to it, loads newer progress from the other device. If both devices changed, it asks which copy to keep. Nothing is uploaded until you pick.
 - Signing out keeps the passport on the device. Export / Import still work as before.
+- "Forgot password?" emails a link back to the game, which then asks for a new password.
 
-Setting it up (free Supabase project, about 10 minutes):
+Setting it up (free Supabase project):
 1. Create a project at supabase.com.
 2. In SQL Editor, run:
    ```sql
@@ -164,14 +171,16 @@ Setting it up (free Supabase project, about 10 minutes):
    create policy "own passport: update" on public.passports for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
    create policy "own passport: delete" on public.passports for delete using (auth.uid() = user_id);
    ```
-3. Authentication → Email Templates: in both **Magic Link** and **Confirm signup**, put the code in the email, e.g.
-   `<p>Your Radio Passport code: <b>{{ .Token }}</b></p>`.
-4. Project Settings → API: copy the project URL and the anon (publishable) key into `SYNC` in `js/config.js`.
-   That key is public by design. The row-level security above is what keeps each passport private to its owner.
-5. For anyone but you: Supabase's built-in email only reaches your own project team's addresses and sends just a few emails
-   an hour. Under Authentication → SMTP Settings, plug in an email service (Resend, Postmark, Amazon SES…).
+3. Authentication → Sign In / Providers → Email: turn **Confirm email** off, so new accounts work at once with no email.
+   (Left on, players must click a confirmation email first, and Supabase's built-in mailer only reaches your own team's addresses.)
+4. Authentication → URL Configuration: set **Site URL** to where the game lives (e.g. `https://jdm-ux.github.io/radio-passport/`), so password-reset links come back to it.
+5. Project Settings → API Keys: copy the **anon / publishable** key into `SYNC.KEY` in `js/config.js` (the URL goes in `SYNC.URL`).
+   That key is public by design. The row-level security above keeps each passport private to its owner.
+   Never use the `service_role` / secret key here.
+6. Password-reset emails use Supabase's built-in mailer, which only reaches your project team and sends a few an hour.
+   For other players' resets, add an email service under Authentication → SMTP Settings (Resend, Postmark…).
 
-With `SYNC` left empty the game never mentions signing in.
+With `SYNC.URL` or `SYNC.KEY` empty the game never mentions signing in.
 
 ## Tuning knobs
 
@@ -191,6 +200,7 @@ All in **`js/config.js`**. Edit it and reload the page; no rebuild needed:
 | `HINT_RANGE_MHZ` | 1.0 | how far away the "warmer" hints (thinner static, whistle) start |
 | `LOCK_MIN_SIGNAL` | 0.55 | how precisely you must be tuned for the lock to fill (0 = anywhere in range, 1 = dead center) |
 | `KNOB_MHZ_PER_TURN` | 1.5 | MHz per full knob turn (lower = finer) |
+| `ART_EVERY_MIN` | 10 | Minutes of live radio from one country that earn another artwork from there |
 | `TOUCH_BAND_SPEED` | 0.45 | how far the needle moves when you drag the band with a finger (lower = finer) |
 | `SHOW_UNFOUND_STATIONS` | false | `true` shows every station on the dial from the start (easy mode) |
 | `TUNE_SETTLE_MS` | 380 | how long the needle rests on a station before connecting |

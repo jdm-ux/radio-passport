@@ -1,6 +1,5 @@
 // Optional sign-in that keeps one passport on several devices. Off unless js/config.js has a
-// Supabase project in SYNC. Sign-in is by a 6-digit code sent by email (works inside the installed
-// iPhone app, where an emailed link would open Safari instead). The passport itself is one row per
+// Supabase project in SYNC. Sign-in is email + password. The passport itself is one row per
 // player in a `passports` table that only its owner can read or write (row-level security).
 import { SYNC } from './config.js';
 import * as store from './store.js';
@@ -58,13 +57,39 @@ async function token() {
 }
 
 // ── signing in & out ─────────────────────────────────────────
-export async function sendCode(email) {
-  await call('/auth/v1/otp', { method: 'POST', body: { email, create_user: true }, auth: false });
-}
-export async function verifyCode(email, code) {
-  takeSession(await call('/auth/v1/verify', { method: 'POST', body: { type: 'email', email, token: code.trim() }, auth: false }));
+async function started(d) {
+  takeSession(d);
   sess.syncedAt = null; sess.remoteAt = null; sess.hash = null; keep();
   await firstSync();
+}
+export async function signIn(email, password) {
+  await started(await call('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password }, auth: false }));
+}
+/** Returns 'signed-in', or 'confirm' when the project wants the email confirmed first. */
+export async function signUp(email, password) {
+  const d = await call('/auth/v1/signup', { method: 'POST', body: { email, password }, auth: false });
+  if (d && d.access_token) { await started(d); return 'signed-in'; }
+  if (d && Array.isArray(d.identities) && !d.identities.length) { const e = new Error('An account with this email already exists. Sign in instead.'); throw e; }
+  return 'confirm';
+}
+/** Emails a link that comes back here to choose a new password. */
+export async function forgotPassword(email) {
+  const back = location.origin + location.pathname;
+  await call('/auth/v1/recover?redirect_to=' + encodeURIComponent(back), { method: 'POST', body: { email }, auth: false });
+}
+/** If this page was opened from a password-reset email, the session it carries (and clears the URL). */
+export function recoveryFromUrl() {
+  if (!enabled() || !/type=recovery/.test(location.hash)) return null;
+  const q = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, '', location.pathname + location.search);
+  return q.get('access_token') ? { access_token: q.get('access_token'), refresh_token: q.get('refresh_token'), expires_in: +q.get('expires_in') || 3600 } : null;
+}
+export async function setNewPassword(rec, password) {
+  const h = { apikey: SYNC.KEY, 'Content-Type': 'application/json', Authorization: 'Bearer ' + rec.access_token };
+  const res = await fetch(SYNC.URL.replace(/\/$/, '') + '/auth/v1/user', { method: 'PUT', headers: h, body: JSON.stringify({ password }) });
+  const user = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(user.msg || user.message || `HTTP ${res.status}`);
+  await started({ ...rec, user });
 }
 export async function signOut() {
   try { await call('/auth/v1/logout', { method: 'POST' }); } catch { /* signing out locally is what matters */ }

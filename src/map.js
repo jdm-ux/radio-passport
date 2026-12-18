@@ -120,20 +120,24 @@ export class WorldMap {
       }
     }
     this.gNight.setAttribute('d', night && mode !== 'guess' ? nightPath(now) : '');
-    // markers
-    this.gMarks.innerHTML = '';
-    if (mode !== 'guess') {
-      const mark = (cc, txt, cls, dy = 0) => {
-        const c = byCC[cc]; if (!c) return;
-        const t = s('text', { x: c.x, y: c.y + dy, class: 'mark ' + cls }); t.textContent = txt;
-        this.gMarks.append(t);
-      };
-      for (const cc of Object.keys(holidays)) if (cc !== featured) mark(cc, '◆', 'm-holiday');
-      if (featured) mark(featured, '★', 'm-featured');
-      if (current) {
-        const c = byCC[current];
-        if (c) { const pin = s('g', { class: 'pin', transform: `translate(${c.x},${c.y})` }); pin.innerHTML = '<circle class="pin-ring" r="9"/><circle class="pin-dot" r="3.5"/>'; this.gMarks.append(pin); }
+    // markers: rebuilt only when they change, and born at the right size. (Rebuilding them on every
+    // update made the star flash big for a frame on iPhone, where the mirrored copies lag a frame.)
+    const key = mode === 'guess' ? 'guess' : [featured, current, Object.keys(holidays).sort().join()].join('|');
+    if (key !== this._marksKey) {
+      this._marksKey = key;
+      const u = this._upp(), frag = document.createDocumentFragment();
+      if (mode !== 'guess') {
+        const mark = (cc, txt, cls) => {
+          const c = byCC[cc]; if (!c) return;
+          const t = s('text', { x: c.x, y: c.y, class: 'mark ' + cls, 'font-size': 14 * u, 'stroke-width': 2.5 * u }); t.textContent = txt;
+          frag.append(t);
+        };
+        for (const cc of Object.keys(holidays)) if (cc !== featured) mark(cc, '◆', 'm-holiday');
+        if (featured) mark(featured, '★', 'm-featured');
+        const c = current && byCC[current];
+        if (c) { const pin = s('g', { class: 'pin', transform: `translate(${c.x},${c.y}) scale(${u})` }); pin.innerHTML = '<circle class="pin-ring" r="9"/><circle class="pin-dot" r="3.5"/>'; frag.append(pin); }
       }
+      this.gMarks.replaceChildren(frag);
     }
     this._scaleMarks();
   }
@@ -194,6 +198,8 @@ export class WorldMap {
   _upp() { const r = this.svg.getBoundingClientRect(); return r.width ? this.vb.w / r.width : this.vb.w / 800; }
   _scaleMarks() {
     const u = this._upp();
+    if (u === this._lastU) { cancelAnimationFrame(this._lblRaf); this._lblRaf = requestAnimationFrame(() => this._labels()); return; }
+    this._lastU = u;
     this.svg.style.setProperty('--k', this.vb.w / MAP_W);
     for (const d of this.allDots) d.setAttribute('r', (d.classList.contains('dot-hit') ? 9 : 3.2) * u);
     for (const t of this.gMarks.querySelectorAll('text')) { t.setAttribute('font-size', 14 * u); t.setAttribute('stroke-width', 2.5 * u); }

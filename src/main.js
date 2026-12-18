@@ -7,7 +7,7 @@ import { WorldMap, byCC, isNightAt } from './map.js';
 import { Tuner, assignFrequencies } from './tuner.js';
 import { SETS, setProgress, newlyCompleted, canonGenres, canonLanguages, GENRE_LABEL, cap } from './sets.js';
 import { h, $, fmt, flag, toast, modal, confirmBox, todayStr, hashStr, temp, setTempUnit, icon } from './ui.js';
-import { openAlbum, postcardCard, renderPostcardFull, heart } from './album.js';
+import { openAlbum, postcardCard, renderPostcardFull, heart, rarityWhy } from './album.js';
 import { COUNTRIES } from './worlddata.js';
 import * as sync from './sync.js';
 
@@ -226,6 +226,38 @@ function stopReplay() {
   if (app.tuner && (!isPhone() || app.tab === 'radio')) app.tuner.resume();
 }
 app.replay = replayPostcard;
+
+// ── art earned by listening ──────────────────────────────────
+// Every CONFIG.ART_EVERY_MIN minutes of live radio from one country earns another artwork from there.
+const ownedArt = () => new Set([...S.postcards, ...(S.gallery || [])].map(x => x.art && x.art.link).filter(Boolean));
+let lastTick = Date.now(), lastListenSave = 0, earning = false;
+const artRetry = {};
+setInterval(() => {
+  const now = Date.now(), dt = Math.min(60, (now - lastTick) / 1000); lastTick = now;
+  const st = audio.station;
+  if (audio.status !== 'live' || !st || !byCC[st.cc]) return;
+  const cc = st.cc;
+  S.listen[cc] = (S.listen[cc] || 0) + dt;
+  const cur = S.trip && S.trip.current;
+  const mystery = !app.replaying && cur && cur.mystery && !cur.revealed; // would give the country away
+  const due = ((S.listenArt[cc] || 0) + 1) * CONFIG.ART_EVERY_MIN * 60;
+  if (S.listen[cc] >= due && !mystery && !earning && !(artRetry[cc] > now)) earnArt(cc, st);
+  if (now - lastListenSave > 30e3) { lastListenSave = now; store.save(); }
+}, 5000);
+async function earnArt(cc, st) {
+  earning = true;
+  try {
+    const info = await api.getCountryInfo(cc), country = info.name || byCC[cc].name;
+    const n = (S.listenArt[cc] || 0) + 1;
+    const art = await withTimeout(api.getArtwork(country, `${cc}:listen:${n}`, '', { exclude: ownedArt(), pages: 3 }), 15000);
+    if (!art) { artRetry[cc] = Date.now() + 10 * 60e3; return; } // offline, or no new pieces left: try again later
+    S.gallery.push({ id: 'g' + Date.now().toString(36), cc, country, art, at: new Date().toISOString(), station: st.name, minutes: Math.round(S.listen[cc] / 60), listened: true });
+    S.listenArt[cc] = n;
+    store.save();
+    toast(`New artwork for your gallery: “${art.title || 'Untitled'}” from ${country}`, { ms: 5000 });
+  } catch { artRetry[cc] = Date.now() + 10 * 60e3; }
+  finally { earning = false; }
+}
 app.showPlace = cc => { showMap(); app.map.focusCountry(cc); setTimeout(() => onMapPick(cc), 650); };
 app.showMap = () => showMap();
 // Closing the passport / postcard after a replay hands the radio back to the station on your dial.
@@ -753,7 +785,7 @@ async function stamp(st) {
   const [wx, wiki, art] = await Promise.all([
     withTimeout(api.getWeather(lat, lng), 8000),
     withTimeout(api.getWiki(st.state, info.name || c.name), 8000),
-    withTimeout(api.getArtwork(info.name || c.name, st.uuid, st.state), 12000),
+    withTimeout(api.getArtwork(info.name || c.name, st.uuid, st.state, { exclude: ownedArt() }), 12000),
   ]);
   const lt = api.localTime(wx, info);
   const holiday = lt ? await withTimeout(api.holidayOn(cur.cc, lt.date), 5000) : null;
@@ -768,7 +800,7 @@ async function stamp(st) {
   const newGenres = genres.filter(g => !knownGenres.has(g));
   const newCountry = !before.some(p => p.cc === cur.cc);
   const isDaily = dailyCountry() === cur.cc && !S.dailyVisits.includes(todayStr());
-  const lines = [[`${cap(st.rarity)} station`, CONFIG.MILES_BY_RARITY[st.rarity]]];
+  const lines = [[`${cap(st.rarity)} station (${rarityWhy(st.rarity, true)})`, CONFIG.MILES_BY_RARITY[st.rarity]]];
   if (newCountry) lines.push([`New country: ${c.name}`, CONFIG.BONUS_NEW_COUNTRY]);
   if (newLangs.length) lines.push([`New language${newLangs.length > 1 ? 's' : ''}: ${newLangs.map(cap).join(', ')}`, CONFIG.BONUS_NEW_LANGUAGE * newLangs.length]);
   if (newGenres.length) lines.push([`New genre${newGenres.length > 1 ? 's' : ''}: ${newGenres.map(g => GENRE_LABEL[g]).join(', ')}`, Math.min(CONFIG.BONUS_NEW_GENRE_CAP, CONFIG.BONUS_NEW_GENRE * newGenres.length)]);
@@ -994,32 +1026,37 @@ function syncSection(getModal) {
             await sync.signOut(); draw(); } } }, 'Sign out')));
       return;
     }
-    const email = h('input.text-input', { type: 'email', placeholder: 'you@example.com', autocomplete: 'email', inputmode: 'email' });
-    const code = h('input.text-input', { type: 'text', placeholder: '6-digit code', autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: 10 });
+    const email = h('input.text-input', { type: 'email', placeholder: 'Email', autocomplete: 'email', inputmode: 'email', name: 'email' });
+    const pass = h('input.text-input', { type: 'password', placeholder: 'Password (8+ characters)', autocomplete: 'current-password', name: 'password' });
     const msg = h('p.small.dim.sync-msg');
-    const step2 = h('div.sync-step', { style: { display: 'none' } }, h('p.dim.small', 'Check your email for a 6-digit code and type it here. It can take a minute; look in spam too.'),
-      h('div.row', code, h('button.btn.primary', { on: { click: () => verify() } }, 'Sign in')));
-    const sendBtn = h('button.btn', { on: { click: () => send() } }, 'Email me a code');
-    async function send() {
-      const v = email.value.trim();
+    const signInBtn = h('button.btn.primary', { type: 'submit' }, 'Sign in');
+    const signUpBtn = h('button.btn', { type: 'button', on: { click: () => go('up') } }, 'Create account');
+    const forgot = h('button.linkish.small', { type: 'button', on: { click: () => go('forgot') } }, 'Forgot password?');
+    const nice = e => /invalid login/i.test(e.message) ? 'That email and password don\'t match. Try again, or create an account.'
+      : /not confirmed/i.test(e.message) ? 'Confirm your email first: open the link we sent, then sign in.'
+      : /rate|security purposes/i.test(e.message) ? 'Too many tries. Wait a minute and try again.' : e.message;
+    async function go(kind) {
+      const v = email.value.trim(), pw = pass.value;
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { msg.textContent = 'That email address doesn\'t look right.'; return; }
-      sendBtn.disabled = true; msg.textContent = 'Sending…';
-      try { await sync.sendCode(v); msg.textContent = `Code sent to ${v}.`; step2.style.display = ''; sendBtn.textContent = 'Send again'; code.focus(); }
-      catch (e) { msg.textContent = 'Couldn\'t send the code: ' + e.message; }
-      sendBtn.disabled = false;
+      if (kind !== 'forgot' && pw.length < 8) { msg.textContent = 'Passwords need at least 8 characters.'; return; }
+      for (const b of [signInBtn, signUpBtn]) b.disabled = true;
+      msg.textContent = kind === 'forgot' ? 'Sending…' : 'Signing in…';
+      try {
+        if (kind === 'in') { await sync.signIn(v, pw); toast('Signed in. Your passport now syncs.'); }
+        else if (kind === 'up') {
+          if (await sync.signUp(v, pw) === 'confirm') { msg.textContent = `Almost done: open the link we emailed to ${v}, then sign in here.`; return; }
+          toast('Account created. Your passport now syncs.');
+        } else { await sync.forgotPassword(v); msg.textContent = `If ${v} has an account, a link to choose a new password is on its way.`; return; }
+        if (box.isConnected) draw();
+      } catch (e) { msg.textContent = nice(e); }
+      finally { for (const b of [signInBtn, signUpBtn]) b.disabled = false; }
     }
-    async function verify() {
-      if (!code.value.trim()) return;
-      msg.textContent = 'Signing in…';
-      try { await sync.verifyCode(email.value.trim(), code.value); toast('Signed in. Your passport now syncs.'); if (box.isConnected) draw(); }
-      catch (e) { msg.textContent = /expired|invalid/i.test(e.message) ? 'That code didn\'t work. Check it, or send a new one.' : 'Couldn\'t sign in: ' + e.message; }
-    }
-    code.addEventListener('keydown', e => { if (e.key === 'Enter') verify(); });
-    email.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+    const form = h('form.sync-form', { on: { submit: e => { e.preventDefault(); go('in'); } } },
+      h('div.row', email), h('div.row', pass), h('div.row', signInBtn, signUpBtn, forgot));
     box.replaceChildren(
       h('h3', 'Sync across devices (optional)'),
-      h('p.dim', 'Sign in with your email to keep one passport on your phone, tablet and computer. No password: you get a code by email. You never need an account to play.'),
-      h('div.row', email, sendBtn), step2, msg);
+      h('p.dim', 'Sign in to keep one passport on your phone, tablet and computer. You never need an account to play.'),
+      form, msg);
   };
   draw();
   sync.on(() => { if (box.isConnected && sync.signedIn()) draw(); });
@@ -1036,6 +1073,17 @@ function storageLine() {
 function boot() {
   buildLayout();
   sync.check();
+  const rec = sync.recoveryFromUrl();
+  if (rec) setTimeout(() => {
+    const pw = h('input.text-input', { type: 'password', placeholder: 'New password (8+ characters)', autocomplete: 'new-password' });
+    const msg = h('p.small.dim.sync-msg');
+    const m = modal([h('h2', 'Choose a new password'), h('form.sync-box', { on: { submit: async e => {
+      e.preventDefault();
+      if (pw.value.length < 8) { msg.textContent = 'Passwords need at least 8 characters.'; return; }
+      try { await sync.setNewPassword(rec, pw.value); m.close(); toast('Password changed. You\'re signed in.'); }
+      catch (err) { msg.textContent = err.message; }
+    } } }, h('div.row', pw, h('button.btn.primary', { type: 'submit' }, 'Save')), msg)], { cls: 'small' });
+  }, 600);
   // resume a trip in progress
   if (S.trip && S.trip.current) {
     toast(`Welcome back! Your trip is still on.`);

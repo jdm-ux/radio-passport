@@ -793,3 +793,12 @@ button.fav-row:hover { border-color: var(--accent); background: var(--panel-2); 
 .sync-copy .stats3 b { font-size: 1.2rem; }
 .sync-copy .stats3 > div { padding: 4px 6px; min-width: 0; }
 .sync-copy .stats3 span { font-size: .56rem; letter-spacing: .04em; }
+.pf-rarity { margin: .5rem 0 0; font-size: .78rem; line-height: 1.4; color: var(--dim); }
+.pf-rarity .rarity-mark { font-weight: 700; }
+.ai-from { font-family: var(--mono); font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); margin-bottom: .5rem; }
+.sync-form { display: grid; gap: .5rem; max-width: 460px; }
+.sync-form .row { align-items: center; }
+.sync-form .text-input, form.sync-box .text-input { flex: 1 1 100%; }
+form.sync-box .text-input { flex: 1 1 200px; }
+.listen-list { display: grid; gap: 4px; margin: .2rem 0 .8rem; }
+.listen-row { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; font-size: .85rem; padding: 3px 0; border-bottom: 1px dashed var(--line); }

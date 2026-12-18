@@ -25,6 +25,7 @@ const CONFIG = {
   STATIC_LEVEL: 0.22,         // static loudness relative to the master volume
 
   // Miles
+  ART_EVERY_MIN: 10,            // minutes of live listening in one country that earn another artwork from there
   MILES_BY_RARITY: { common: 10, uncommon: 20, rare: 40, legendary: 80 },
   BONUS_NEW_COUNTRY: 50,
   BONUS_NEW_LANGUAGE: 30,     // per new language
@@ -99,7 +100,7 @@ const INKS = {
 // "Sync across devices" in the README). Leave these empty and the game never mentions signing in.
 // The key is the project's public (anon / publishable) key: it is meant to sit in web pages.
 const SYNC = {
-  URL: '',   // e.g. 'https://abcdefghijklm.supabase.co'
+  URL: 'https://youovzrihkosdwzgrlcz.supabase.co',
   KEY: '',   // the project's anon / publishable key
 };
 

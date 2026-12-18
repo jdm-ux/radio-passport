@@ -20,6 +20,9 @@ function defaults() {
     trip: null,                    // current trip (see main.js)
     favorites: { stations: [], art: [], places: [] }, // ♥ saved things (see main.js)
     songLog: [],                   // "What's this song?" moments
+    gallery: [],                   // artworks earned by listening (see earnArt in main.js)
+    listen: {},                    // cc -> seconds of live radio heard from that country
+    listenArt: {},                 // cc -> artworks earned there by listening
     lastExport: null,              // ISO date of the last backup file
     stampsAtExport: 0,
     tripCount: 0,

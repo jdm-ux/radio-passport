@@ -1,12 +1,22 @@
 // The passport album: a browsable book of ID page, honors, set pages and postcards.
 import { SETS, setProgress, GENRE_LABEL, cap } from './sets.js';
-import { INKS, COVERS, REGIONS } from './config.js';
+import { INKS, COVERS, REGIONS, CONFIG } from './config.js';
 import { getState } from './store.js';
 import { h, fmt, flag, modal, temp } from './ui.js';
 import { audio } from './audio.js';
 import { byCC } from './map.js';
 
 const RARITY_MARK = { common: '●', uncommon: '◆', rare: '★', legendary: '✶' };
+
+/** What a rarity means. It comes from how many people have voted for or played the station in the
+ *  Radio Browser directory: the fewer, the rarer. */
+export function rarityWhy(r, short = false) {
+  const R = CONFIG.RARITY;
+  const n = { common: `${R.uncommon} or more`, uncommon: `${R.rare} to ${R.uncommon - 1}`, rare: `${R.legendary} to ${R.rare - 1}`, legendary: `fewer than ${R.legendary}` }[r];
+  if (short) return `${n} plays & votes`;
+  const lead = { common: 'A well-loved station.', uncommon: 'Known to some.', rare: 'Off the beaten path.', legendary: 'A hidden gem: almost nobody has found it yet.' }[r] || '';
+  return `${cap(r)}: ${lead} Rarity counts how often people have played or voted for a station in the Radio Browser directory. This one has ${n}. Rarer stations are a little harder to tune and earn more miles.`;
+}
 
 /** ♥ toggle. itemFn builds the saved record (see app.fav in main.js). */
 export function heart(kind, itemFn, label = '') {
@@ -71,7 +81,7 @@ export function postcardCard(p, { mini = false, onOpen } = {}) {
       h('div.pc-place', [p.state, p.country].filter(Boolean).join(', ')),
       mini ? null : h('div.pc-moment', momentLine(p))),
     stampEl(p),
-    h('div.pc-rarity.r-' + p.rarity, cap(p.rarity)));
+    h('div.pc-rarity.r-' + p.rarity, { title: rarityWhy(p.rarity) }, cap(p.rarity)));
   const open = () => (onOpen ? onOpen(p) : openPostcard(p));
   el.addEventListener('click', open);
   el.addEventListener('keydown', e => { if (e.key === 'Enter') open(); });
@@ -81,7 +91,7 @@ export function postcardCard(p, { mini = false, onOpen } = {}) {
 /** Why this artwork ended up on this postcard. */
 export function artWhy(p) {
   const w = p.art && p.art.why, n = w && w.total ? w.total.toLocaleString('en-US') : 'several';
-  const pick = 'The station\'s ID picks which one, so each station gets its own piece and keeps it.';
+  const pick = p.listened ? 'Picked at random from the pieces you don\'t have yet.' : 'The station\'s ID picks which one, so each station gets its own piece and keeps it. Pieces you already have are skipped.';
   if (!w) return `Chosen from public-domain artworks connected to ${p.country}. Which one is picked comes from the station's ID: random, but always the same for this station.`;
   return {
     city: `Made in ${w.place}, where this station is based. The Art Institute of Chicago has ${n} public-domain piece${w.total === 1 ? '' : 's'} with images from there. ${pick}`,
@@ -131,6 +141,7 @@ export function renderPostcardFull(p, { animateStamp = false } = {}) {
     h('div.pf-moment', momentLine(p), p.holiday ? ` · 🎉 ${p.holiday}` : ''),
     blurb ? h('div.pf-blurb', blurb, ' ', p.wiki.url ? h('a', { href: p.wiki.url, target: '_blank', rel: 'noopener' }, 'Wikipedia →') : null) : null,
     h('div.pf-tags', (p.genres || []).map(g => h('span.tag', GENRE_LABEL[g] || g)), (p.languages || []).map(l => h('span.tag.lang', cap(l)))),
+    h('p.pf-rarity', h('span.rarity-mark', RARITY_MARK[p.rarity] || ''), ' ', rarityWhy(p.rarity)),
     h('div.pf-actions',
       h('button.btn', { on: { click: () => app && app.replay(p) } }, '▶ Play live'),
       heart('stations', () => ({ id: p.uuid, name: p.name, url: p.url, cc: p.cc, state: p.state, homepage: p.homepage || '' }), 'Favorite'),
@@ -147,6 +158,7 @@ export function openPostcard(p) {
 }
 
 // ── album book ───────────────────────────────────────────────
+const TABS = [['id', 'Identity'], ['sets', 'Sets'], ['cards', 'Postcards'], ['art', 'Gallery'], ['favs', 'Favorites']];
 export function openAlbum() {
   const S = getState();
   const pages = buildPages(S);
@@ -159,7 +171,7 @@ export function openAlbum() {
   const next = h('button.btn.ghost', { on: { click: () => go(1) } }, '▶');
   const firstOf = kind => pages.findIndex(p => p.kind === kind);
   const tabs = h('div.album-tabs',
-    [['id', '🪪 Identity'], ['sets', '🧩 Sets'], ['cards', '🖼 Postcards'], ['favs', '♥ Favorites']].map(([k, label]) =>
+    TABS.map(([k, label]) =>
       h('button.tab', { on: { click: () => { const i = firstOf(k); if (i >= 0) jump(i); } } }, label)));
   const cover = COVERS[S.cosmetics.cover];
   const wrap = h('div.album', { style: { '--cover': cover.color, '--cover-accent': cover.accent } }, tabs, book, h('div.album-nav', prev, pageNo, next));
@@ -173,7 +185,7 @@ export function openAlbum() {
     if (!single()) right.append(pages[idx + 1] ? pages[idx + 1].render() : blank());
     pageNo.textContent = single() ? `${idx + 1} / ${pages.length}` : `${idx + 1}–${Math.min(idx + 2, pages.length)} / ${pages.length}`;
     prev.disabled = idx === 0; next.disabled = idx + step >= pages.length;
-    tabs.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('on', pages[idx] && pages[idx].kind === ['id', 'sets', 'cards', 'favs'][i]));
+    tabs.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('on', pages[idx] && pages[idx].kind === TABS[i][0]));
   };
   const go = dir => {
     const step = single() ? 1 : 2, n = idx + dir * step;
@@ -221,6 +233,14 @@ function buildPages(S) {
     const chunk = cards.slice(i, i + 4);
     pages.push({ kind: 'cards', render: () => h('div.page-inner', h('h2.page-title', 'Postcards', h('span.dim', ` · ${S.postcards.length - i} to ${S.postcards.length - i - chunk.length + 1}`)), h('div.pc-grid', chunk.map(p => postcardCard(p)))) });
   }
+  // the art gallery: every postcard's artwork plus the ones earned by listening, newest first
+  const art = [
+    ...S.postcards.filter(p => p.art && p.art.image).map(p => ({ id: p.id, art: p.art, cc: p.cc, country: p.country, at: p.heardAt, from: `On your postcard from ${p.name}` })),
+    ...(S.gallery || []).map(g => ({ ...g, from: `Earned by listening: ${g.minutes} min of radio from ${g.country}` })),
+  ].sort((a, b) => (b.at > a.at ? 1 : -1));
+  const per = 6;
+  if (!art.length) pages.push({ kind: 'art', render: () => galleryPage(S, [], 0, 1) });
+  for (let i = 0; i < art.length; i += per) pages.push({ kind: 'art', render: () => galleryPage(S, art.slice(i, i + per), i / per, Math.ceil(art.length / per), art.length) });
   pages.push({ kind: 'favs', render: () => favStationsPage(S) });
   pages.push({ kind: 'favs', render: () => favArtPage(S) });
   pages.push({ kind: 'favs', render: () => favPlacesPage(S) });
@@ -270,7 +290,26 @@ function songLogPage(S) {
       : empty('Hear something great? Press 🎵 on the radio to log the moment and get tips for finding the song.'));
 }
 function openArtwork(f) {
-  modal(h('div.art-modal', h('div.art-modal-img', artBlock(f)), artInfoPanel(f)), { cls: 'art-view' });
+  const panel = artInfoPanel(f);
+  if (f.from) panel.prepend(h('div.ai-from', f.from));
+  modal(h('div.art-modal', h('div.art-modal-img', artBlock(f)), panel), { cls: 'art-view' });
+}
+function listeningProgress(S, every) {
+  const top = Object.entries(S.listen || {}).filter(([cc, sec]) => byCC[cc] && sec >= 60).sort((a, b) => b[1] - a[1]).slice(0, 4);
+  if (!top.length) return null;
+  return h('div.listen-list', top.map(([cc, sec]) => {
+    const got = (S.listenArt || {})[cc] || 0, left = Math.max(1, Math.ceil((got + 1) * every - sec / 60));
+    return h('div.listen-row', flag(cc, 20, byCC[cc].flag), h('span', byCC[cc].name), h('span.dim.small', `${Math.round(sec / 60)} min heard · next piece in ${left} min`));
+  }));
+}
+function galleryPage(S, items, n, total, count = 0) {
+  const every = CONFIG.ART_EVERY_MIN;
+  return h('div.page-inner', h('h2.page-title', 'Gallery', h('span.dim', count ? ` · ${count} piece${count === 1 ? '' : 's'}${total > 1 ? ` · page ${n + 1} of ${total}` : ''}` : '')),
+    n === 0 ? h('p.dim.small', `Every stamp brings a public-domain artwork from that country. Listening brings more: every ${every} minutes of live radio from one country adds another piece from there, for as long as the museums have new ones. You never get the same piece twice.`) : null,
+    n === 0 ? listeningProgress(S, every) : null,
+    items.length ? h('div.fav-art-grid', items.map(f => h('button.fav-art', { title: f.art.title, on: { click: () => openArtwork(f) } },
+      h('div.fav-art-img', artBlock(f)), h('div.fav-art-title', f.art.title || 'Untitled'), h('div.dim.small', f.country))))
+      : empty('Your first stamp hangs the first picture here.'));
 }
 
 function idPage(S) {
