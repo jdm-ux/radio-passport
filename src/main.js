@@ -6,12 +6,12 @@ import { audio } from './audio.js';
 import { WorldMap, byCC, isNightAt } from './map.js';
 import { Tuner, assignFrequencies } from './tuner.js';
 import { SETS, setProgress, newlyCompleted, canonGenres, canonLanguages, GENRE_LABEL, cap } from './sets.js';
-import { h, $, fmt, flag, toast, modal, confirmBox, todayStr, hashStr, temp, setTempUnit } from './ui.js';
+import { h, $, fmt, flag, toast, modal, confirmBox, todayStr, hashStr, temp, setTempUnit, icon } from './ui.js';
 import { openAlbum, postcardCard, renderPostcardFull, heart } from './album.js';
 import { COUNTRIES } from './worlddata.js';
 
 let S = store.getState();
-const app = { map: null, tuner: null, holidaysToday: {}, replaying: null };
+const app = { map: null, tuner: null, holidaysToday: {}, replaying: null, tab: 'radio' };
 window.radioPassport = app; // handy for debugging in the console
 
 // ── helpers ──────────────────────────────────────────────────
@@ -29,47 +29,110 @@ function dailyCountry() {
   return cc;
 }
 
+// ── theme ────────────────────────────────────────────────────
+// Two looks: the dark receiver and the light air-mail. "auto" follows the device.
+const darkMQ = matchMedia('(prefers-color-scheme: dark)');
+const themeNow = () => S.settings.theme === 'dark' || S.settings.theme === 'light' ? S.settings.theme : (darkMQ.matches ? 'dark' : 'light');
+function applyTheme() {
+  const t = themeNow();
+  document.documentElement.dataset.theme = t;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = t === 'dark' ? '#15120d' : '#1d2b53';
+  if (app.themeBtn) { app.themeBtn.innerHTML = ''; app.themeBtn.append(icon(t === 'dark' ? 'sun' : 'moon')); app.themeBtn.title = t === 'dark' ? 'Light mode' : 'Dark mode'; }
+}
+darkMQ.addEventListener && darkMQ.addEventListener('change', applyTheme);
+function toggleTheme() { S.settings.theme = themeNow() === 'dark' ? 'light' : 'dark'; store.save(); applyTheme(); }
+
 // ── layout ───────────────────────────────────────────────────
+// One console: the band across the top, the display, the map, the deck (knob and stamp) and the
+// dial's presets. On phones it becomes tabs: Radio (upright band) and Map, with Passport and
+// Duty Free as sheets.
+const phoneMQ = matchMedia('(max-width: 899px)');
+const isPhone = () => phoneMQ.matches;
+
 function buildLayout() {
   setTempUnit(S.settings.units);
   const root = $('#app');
   root.innerHTML = '';
   app.milesEl = h('span.miles-val');
   app.ticketsEl = h('div.tickets');
-  const header = h('header.topbar',
-    h('div.brand', h('span.brand-mark', '✈'), h('div', h('div.brand-name', 'Radio Passport'), h('div.brand-sub', 'tune in · travel · collect'))),
-    app.ticketsEl,
-    h('button.miles', { title: 'Miles: click to spend them in Duty Free', on: { click: () => openShop() } }, h('span.miles-icon', '✦'), app.milesEl, h('span.miles-unit', 'mi')),
-    h('nav.nav',
-      h('button.btn.ghost', { on: { click: () => openAlbum(app) } }, '📔', h('span.nav-label', ' Passport')),
-      h('button.btn.ghost', { on: { click: openShop } }, '🛍', h('span.nav-label', ' Duty Free')),
-      h('button.btn.ghost.icon', { title: 'Settings & backup', on: { click: openSettings } }, '⚙')),
-  );
-  app.mapScreen = h('section.screen.map-screen');
-  app.tunerScreen = h('section.screen.tuner-screen.hidden');
+  app.themeBtn = h('button.btn.icon.ghost', { on: { click: toggleTheme } });
+  app.destHead = h('div.dest-head');
+  const header = h('header.top',
+    h('div.brand', h('span.brand-name', 'Radio Passport')),
+    app.destHead,
+    h('nav.menu',
+      h('button.btn.ghost', { on: { click: () => openAlbum(app) } }, 'Passport'),
+      h('button.btn.ghost', { on: { click: openShop } }, 'Duty Free'),
+      h('button.btn.icon.ghost', { title: 'Settings & backup', 'aria-label': 'Settings & backup', on: { click: openSettings } }, icon('gear')),
+      app.themeBtn),
+    h('div.top-right',
+      h('div.tickets-wrap', h('span.label', 'Tickets'), app.ticketsEl),
+      h('button.miles', { title: 'Miles: spend them in Duty Free', on: { click: () => openShop() } }, app.milesEl, h('span.miles-unit', 'mi')),
+      h('button.btn.icon.ghost.phone-only', { title: 'Settings & backup', 'aria-label': 'Settings & backup', on: { click: openSettings } }, icon('gear'))));
+  app.bandSlot = h('section.c-band');
+  app.lcdSlot = h('div.lcd-slot');
+  app.todaySlot = h('div.today-slot');
+  app.mapPanel = h('section.c-map');
+  app.deckSlot = h('div.deck-slot');
+  app.info = h('div.info');
+  app.presetSlot = h('section.c-presets');
   app.nowBar = buildNowBar();
-  const credits = h('footer.credits', 'Live radio from ', h('a', { href: 'https://www.radio-browser.info', target: '_blank' }, 'Radio Browser'),
-    ' · places from ', h('a', { href: 'https://www.wikipedia.org', target: '_blank' }, 'Wikipedia'),
-    ' · art from the ', h('a', { href: 'https://www.artic.edu', target: '_blank' }, 'Art Institute of Chicago'), ' & ', h('a', { href: 'https://www.metmuseum.org', target: '_blank' }, 'The Met'),
-    ' · weather by ', h('a', { href: 'https://open-meteo.com', target: '_blank' }, 'Open-Meteo'),
-    ' · geocoding by Open-Meteo · country facts from ', h('a', { href: 'https://github.com/mledoze/countries', target: '_blank' }, 'world-countries'),
-    ' (the open dataset behind REST Countries)',
-    ' · holidays by ', h('a', { href: 'https://date.nager.at', target: '_blank' }, 'Nager.Date'),
-    ' · map: Natural Earth');
-  root.append(header, h('main', app.mapScreen, app.tunerScreen), credits, app.nowBar);
-  buildMapScreen();
+  const tab = (id, label, ic, fn) => h('button.tab-btn', { 'data-tab': id, on: { click: fn || (() => setTab(id)) } }, icon(ic), h('span', label));
+  app.tabs = h('nav.tabs',
+    tab('radio', 'Radio', 'radio'), tab('map', 'Map', 'map'),
+    tab('passport', 'Passport', 'passport', () => openAlbum(app)), tab('shop', 'Shop', 'shop', openShop));
+  root.append(header, h('div.console', app.bandSlot, h('section.c-lcd', app.lcdSlot, app.todaySlot), app.mapPanel, h('aside.c-side', app.deckSlot, app.info), app.presetSlot), app.nowBar, app.tabs);
+  applyTheme();
+  buildMapPanel();
   renderHeader();
+  setTab(S.trip && S.trip.current ? 'radio' : 'map');
+  if (app.tuner) { app.tuner.destroy(); app.tuner = null; }
+  if (S.trip && S.trip.current) buildTuner(); else renderIdle();
 }
+
+function setTab(t) {
+  app.tab = t;
+  document.body.dataset.tab = t;
+  for (const b of app.tabs.children) b.classList.toggle('on', b.dataset.tab === t);
+  if (app.tuner) app.tuner.setActive(!isPhone() || t === 'radio');
+  if (t === 'map' && app.map) requestAnimationFrame(() => app.map._scaleMarks());
+}
+phoneMQ.addEventListener && phoneMQ.addEventListener('change', () => setTab(app.tab));
 
 function renderHeader() {
   app.milesEl.textContent = fmt(S.miles);
   app.ticketsEl.innerHTML = '';
   if (S.trip) {
-    for (let i = 0; i < S.trip.ticketsMax; i++) app.ticketsEl.append(h('span.ticket' + (i < S.trip.tickets ? '' : '.used'), { title: i < S.trip.tickets ? 'Travel ticket' : 'Used' }, '🎫'));
-  } else app.ticketsEl.append(h('span.no-trip', 'No trip in progress'));
+    for (let i = 0; i < S.trip.ticketsMax; i++) app.ticketsEl.append(h('i.ticket' + (i < S.trip.tickets ? '' : '.used'), { title: i < S.trip.tickets ? 'Travel ticket' : 'Used' }));
+  } else app.ticketsEl.append(h('span.no-trip', 'No trip'));
   document.documentElement.style.setProperty('--cover', COVERS[S.cosmetics.cover].color);
   document.documentElement.style.setProperty('--cover-accent', COVERS[S.cosmetics.cover].accent);
   document.documentElement.style.setProperty('--ink', INKS[S.cosmetics.ink].color);
+  renderDest();
+}
+
+/** Before there's a station to tune: an empty band, a standby display and an idle deck. */
+function renderIdle() {
+  const t = S.trip;
+  const scale = h('div.scale.idle');
+  for (let f = 88; f <= 108; f += 0.5) scale.append(h('div.tick' + (f % 2 === 0 ? '.major' : ''), { style: { '--p': ((f - 87.5) / 20.5 * 100) + '%' } }, f % 2 === 0 ? h('span', String(f)) : null));
+  scale.append(h('div.band-msg', 'No signal · choose a destination'));
+  app.bandSlot.replaceChildren(h('div.band', scale));
+  const go = !t
+    ? h('button.btn.primary', { on: { click: () => { audio.unlock(); startTrip(); setTab('map'); toast('Bon voyage! Pick a country on the map.'); } } }, 'Start a new trip')
+    : t.tickets > 0 ? h('button.btn.primary', { on: { click: () => { setTab('map'); toast('Pick a country on the map.'); } } }, 'Choose a destination') : h('button.btn', { on: { click: endTripPrompt } }, 'Head home');
+  app.lcdSlot.replaceChildren(h('div.display.standby',
+    h('div.disp-top', h('span.onair', h('span.lamp'), h('span.lamp-text', 'Standby')), h('span.found-count', t ? `Trip ${t.number}` : '')),
+    h('div.freq', h('span.freq-num', '– –.–'), h('span.freq-unit', 'MHz')),
+    h('div.disp-name', t ? 'Ready for take-off' : 'Welcome aboard'),
+    h('div.disp-meta', t ? `${t.tickets} ticket${t.tickets === 1 ? '' : 's'} left. Fly somewhere, then tune the band to find live stations.` : `Each trip gives you ${store.ticketsPerTrip()} tickets. Fly to a country, tune in, and stamp what you hear.`),
+    h('div.standby-go', go)));
+  app.deckSlot.replaceChildren(h('div.deck.idle', h('div.knob-wrap', h('div.knob', h('div.knob-grip'), h('div.knob-dot')), h('div.knob-label', 'Tuning')),
+    h('button.btn.stamp-btn', { disabled: true }, h('span.stamp-label', 'Stamp'), h('span.stamp-sub'))));
+  app.presetSlot.replaceChildren(h('div.presets', h('div.presets-head', h('span', 'On this dial'), h('span', '')),
+    h('div.preset-list', Array.from({ length: store.stationsPerDial() }, () => h('button.preset.unfound', { disabled: true }, h('span.p-freq', '— —'), h('span.p-name', 'Empty'), h('span.p-state', ''))))));
+  renderInfo();
 }
 
 // ── now playing bar ──────────────────────────────────────────
@@ -79,11 +142,11 @@ function buildNowBar() {
   const flagBox = h('div.np-flag');
   const lamp = h('div.lamp');
   const vol = h('input.np-vol', { type: 'range', min: 0, max: 1, step: 0.01, value: S.settings.volume, 'aria-label': 'Volume' });
-  const mute = h('button.btn.ghost.icon', { title: 'Mute (M)' }, S.settings.muted ? '🔇' : '🔊');
-  const stop = h('button.btn.ghost.icon.np-stop.hidden', { title: 'Stop replay' }, '■');
+  const mute = h('button.btn.ghost.icon', { title: 'Mute (M)', 'aria-label': 'Mute' }, icon(S.settings.muted ? 'mute' : 'speaker'));
+  const stop = h('button.btn.ghost.icon.np-stop.hidden', { title: 'Stop replay', 'aria-label': 'Stop replay' }, icon('stop'));
   audio.setVolume(S.settings.volume); audio.setMuted(S.settings.muted);
   vol.addEventListener('input', () => { audio.unlock(); audio.setVolume(+vol.value); S.settings.volume = +vol.value; if (S.settings.muted && +vol.value > 0) toggleMute(false); store.save(); });
-  const toggleMute = (v = !S.settings.muted) => { S.settings.muted = v; audio.setMuted(v); mute.textContent = v ? '🔇' : '🔊'; store.save(); };
+  const toggleMute = (v = !S.settings.muted) => { S.settings.muted = v; audio.setMuted(v); mute.replaceChildren(icon(v ? 'mute' : 'speaker')); store.save(); };
   mute.addEventListener('click', () => { audio.unlock(); toggleMute(); });
   window.addEventListener('keydown', e => { if ((e.key === 'm' || e.key === 'M') && !e.target.closest('input,textarea')) toggleMute(); });
   stop.addEventListener('click', () => stopReplay());
@@ -99,12 +162,21 @@ function buildNowBar() {
       sub.textContent = [hideName ? null : (st.state || (byCC[st.cc] || {}).name), label].filter(Boolean).join(' · ');
     } else { name.textContent = app.tuner ? 'Static' : 'Nothing playing'; sub.textContent = app.tuner ? 'Between stations' : ''; }
     stop.classList.toggle('hidden', !app.replaying);
+    document.body.classList.toggle('replaying', !!app.replaying);
     if (app.replaying && (ev.status === 'dead' || ev.status === 'lost')) {
-      toast(`${app.replaying.name} is off the air right now. Try again later.`, { icon: '📻' });
+      toast(`${app.replaying.name} is off the air right now. Try again later.`);
       setTimeout(() => { if (app.replaying) stopReplay(); }, 1200);
     }
   });
-  return h('div.nowbar', lamp, flagBox, h('div.np-text', name, sub), h('div.np-controls', stop, mute, vol));
+  const sources = h('button.linkish.np-sources', { on: { click: openCredits } }, 'Sources');
+  return h('footer.nowbar', lamp, flagBox, h('div.np-text', name, sub), h('div.np-controls', stop, mute, vol, sources));
+}
+function openCredits() {
+  const a = (href, t) => h('a', { href, target: '_blank', rel: 'noopener' }, t);
+  modal([h('h2', 'Sources'),
+    h('p', 'Live radio from ', a('https://www.radio-browser.info', 'Radio Browser'), ', a community-run directory. Every station is a real live stream.'),
+    h('p', 'Places from ', a('https://www.wikipedia.org', 'Wikipedia'), '. Art from the ', a('https://www.artic.edu', 'Art Institute of Chicago'), ' and ', a('https://www.metmuseum.org', 'The Met'), '. Weather and geocoding by ', a('https://open-meteo.com', 'Open-Meteo'), '. Holidays by ', a('https://date.nager.at', 'Nager.Date'), '.'),
+    h('p', 'Country facts from ', a('https://github.com/mledoze/countries', 'world-countries'), ' (the open dataset behind REST Countries). Map: Natural Earth.')], { cls: 'small' });
 }
 
 /** Replay a stamped station from the album. */
@@ -121,10 +193,11 @@ function stopReplay() {
   audio.stopStream();
   audio.setStatic(0);
   audio.status = 'idle'; audio._emit({});
-  if (app.tuner && !app.tunerScreen.classList.contains('hidden')) app.tuner.resume();
+  if (app.tuner && (!isPhone() || app.tab === 'radio')) app.tuner.resume();
 }
 app.replay = replayPostcard;
 app.showPlace = cc => { showMap(); app.map.focusCountry(cc); setTimeout(() => onMapPick(cc), 650); };
+app.showMap = () => showMap();
 // Closing the passport / postcard after a replay hands the radio back to the station on your dial.
 document.addEventListener('rp:modals-closed', () => { if (app.replaying && app.tuner) stopReplay(); });
 
@@ -137,8 +210,8 @@ app.fav = {
     const L = S.favorites[kind], i = L.findIndex(x => x.id === item.id);
     if (i >= 0) L.splice(i, 1); else L.unshift({ ...item, savedAt: new Date().toISOString() });
     store.save();
-    toast(i >= 0 ? `Removed from favorites` : `♥ Saved to favorites: ${item.name || (item.art && item.art.title) || ''}`, { icon: i >= 0 ? '♡' : '♥', ms: 2200 });
-    if (kind === 'places') { renderSide(); }
+    toast(i >= 0 ? `Removed from favorites` : `Saved to favorites: ${item.name || (item.art && item.art.title) || ''}`, { ms: 2200 });
+    if (kind === 'places') { renderInfo(); renderDest(); }
     return i < 0;
   },
 };
@@ -165,7 +238,7 @@ export function openSongEntry(e, { fresh = false, hidden = false } = {}) {
   note.value = e.note || '';
   note.addEventListener('input', () => { e.note = note.value; store.save(); });
   modal([
-    h('h2', '🎵 What\'s this song?'),
+    h('h2', 'What\'s this song?'),
     fresh ? h('p', hidden ? 'Saved to the Song log in your passport (the station name will show once you\'ve revealed the country).' : 'Saved to the Song log in your passport, with the exact time you heard it.') : null,
     h('div.song-card', h('b', hidden ? 'Mystery station' : e.name), h('div.dim', `${day} · ${time} your time${e.localLabel ? ` · ${e.localLabel} there` : ''}`)),
     h('p.dim.small', 'Radio Passport can\'t identify songs itself: there\'s no free song-recognition service it could use without an account key, and browsers don\'t let a page read the audio of other sites\' streams. These are the best ways to find it:'),
@@ -179,28 +252,56 @@ export function openSongEntry(e, { fresh = false, hidden = false } = {}) {
 }
 app.openSongEntry = openSongEntry;
 
-// ── map screen ───────────────────────────────────────────────
-function buildMapScreen() {
+// ── map panel ────────────────────────────────────────────────
+function buildMapPanel() {
   const mapBox = h('div.map-box');
-  app.side = h('aside.side');
   app.guessBanner = h('div.guess-banner.hidden');
+  app.destBox = h('div.dest');
   const zoomBtns = h('div.map-zoom',
-    h('button.btn.ghost.icon', { title: 'Zoom in', on: { click: () => app.map.zoomBy(0.7) } }, '+'),
-    h('button.btn.ghost.icon', { title: 'Zoom out', on: { click: () => app.map.zoomBy(1.4) } }, '−'),
-    h('button.btn.ghost.icon', { title: 'Whole world', on: { click: () => app.map.zoomToRegion(null) } }, '◎'));
+    h('button.btn.icon', { title: 'Zoom in', 'aria-label': 'Zoom in', on: { click: () => app.map.zoomBy(0.6) } }, icon('plus')),
+    h('button.btn.icon', { title: 'Zoom out', 'aria-label': 'Zoom out', on: { click: () => app.map.zoomBy(1.6) } }, icon('minus')),
+    h('button.btn.icon', { title: 'Whole world', 'aria-label': 'Whole world', on: { click: () => app.map.zoomToRegion(null) } }, icon('globe')));
   app.regionBar = h('div.region-bar');
-  mapBox.append(app.guessBanner, zoomBtns);
-  app.mapScreen.append(h('div.map-col', app.regionBar, mapBox), app.side);
+  mapBox.append(app.guessBanner, app.destBox, zoomBtns, h('div.map-legend', h('span.lg.lg-visited', 'Visited'), h('span.lg.lg-current', 'You are here'), h('span.lg.lg-locked', 'Locked')));
+  app.mapPanel.append(h('div.map-tools', buildSearch(), app.regionBar), mapBox);
   app.map = new WorldMap(mapBox, { onPick: onMapPick, onHover: mapTipInfo });
   renderMap();
-  renderSide();
   app.map.zoomToRegion('europe');
-  // refresh night shading / holiday list occasionally
-  setInterval(() => { if (!app.mapScreen.classList.contains('hidden')) renderMap(); }, 60e3);
-  api.getHolidaysWorldwide(todayStr()).then(m => { app.holidaysToday = m || {}; renderMap(); renderSide(); });
+  setInterval(() => renderMap(), 60e3); // night shading drifts
+  api.getHolidaysWorldwide(todayStr()).then(m => { app.holidaysToday = m || {}; renderMap(); renderInfo(); });
+}
+
+/** Find a country by typing: the surest way to reach the tiny ones. */
+function buildSearch() {
+  const input = h('input.search-input', { type: 'search', placeholder: 'Find a country', 'aria-label': 'Find a country', autocomplete: 'off', spellcheck: false });
+  const list = h('div.search-list.hidden', { role: 'listbox' });
+  let hits = [], sel = 0;
+  const norm = x => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const go = c => { input.value = ''; list.classList.add('hidden'); input.blur(); showMap(); app.map.focusCountry(c.cc); setTimeout(() => onMapPick(c.cc), 700); };
+  const draw = () => {
+    list.innerHTML = '';
+    hits.forEach((c, i) => list.append(h('button.search-hit' + (i === sel ? '.on' : ''), { role: 'option', on: { pointerdown: e => e.preventDefault(), click: () => go(c) } },
+      flag(c.cc, 20, c.flag), h('span', c.name), h('span.dim', S.regions.includes(c.region) ? (c.capital || '') : 'Locked'))));
+    list.classList.toggle('hidden', !hits.length);
+  };
+  input.addEventListener('input', () => {
+    const q = norm(input.value.trim()); sel = 0;
+    if (!q) { hits = []; return draw(); }
+    const score = c => { const n = norm(c.name); return n.startsWith(q) ? 0 : n.includes(' ' + q) ? 1 : n.includes(q) ? 2 : c.capital && norm(c.capital).startsWith(q) ? 3 : 9; };
+    hits = COUNTRIES.map(c => [score(c), c]).filter(x => x[0] < 9).sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name)).slice(0, 7).map(x => x[1]);
+    draw();
+  });
+  input.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % Math.max(1, hits.length); draw(); }
+    else if (e.key === 'Enter' && hits[sel]) go(hits[sel]);
+    else if (e.key === 'Escape') { input.value = ''; hits = []; draw(); input.blur(); }
+  });
+  input.addEventListener('blur', () => setTimeout(() => list.classList.add('hidden'), 150));
+  return h('div.search', icon('search'), input, list);
 }
 
 function renderMap(extra = {}) {
+  if (!app.map) return;
   app.map.update({
     regions: S.regions, visited: visitedCounts(), featured: dailyCountry(), holidays: app.holidaysToday,
     night: S.upgrades.ferry > 0, current: S.trip && S.trip.current && (!S.trip.current.mystery || S.trip.current.revealed) ? S.trip.current.cc : null,
@@ -209,7 +310,7 @@ function renderMap(extra = {}) {
   app.regionBar.innerHTML = '';
   for (const [id, r] of Object.entries(REGIONS)) {
     const open = S.regions.includes(id);
-    app.regionBar.append(h('button.region-chip' + (open ? '' : '.locked'), { on: { click: () => app.map.zoomToRegion(id) }, title: open ? r.name : `${r.name}: locked. Unlock in Duty Free` }, open ? '' : '🔒 ', r.name));
+    app.regionBar.append(h('button.region-chip' + (open ? '' : '.locked'), { on: { click: () => app.map.zoomToRegion(id) }, title: open ? r.name : `${r.name}: locked. Unlock in Duty Free` }, r.name));
   }
 }
 
@@ -217,71 +318,103 @@ function mapTipInfo(cc) {
   const c = byCC[cc]; if (!c) return null;
   const lines = [];
   const n = visitedCounts()[cc];
-  if (!S.regions.includes(c.region)) lines.push(h('div.tip-line.lock', `🔒 ${REGIONS[c.region].name} is locked`));
-  if (dailyCountry() === cc) lines.push(h('div.tip-line.gold', `★ Today's featured country (+${CONFIG.BONUS_DAILY_COUNTRY} mi)`));
-  if (app.holidaysToday[cc]) lines.push(h('div.tip-line', `🎉 Holiday today: ${app.holidaysToday[cc]}`));
-  if (S.upgrades.ferry && isNightAt(c.lat, c.lng)) lines.push(h('div.tip-line', '🌙 Night there now'));
+  if (!S.regions.includes(c.region)) lines.push(h('div.tip-line.lock', `${REGIONS[c.region].name} is locked`));
+  if (dailyCountry() === cc) lines.push(h('div.tip-line.gold', `★ Featured today (+${CONFIG.BONUS_DAILY_COUNTRY} mi)`));
+  if (app.holidaysToday[cc]) lines.push(h('div.tip-line', `Holiday today: ${app.holidaysToday[cc]}`));
+  if (S.upgrades.ferry && isNightAt(c.lat, c.lng)) lines.push(h('div.tip-line', 'Night there now'));
   lines.push(h('div.tip-line.dim', n ? `${n} stamp${n > 1 ? 's' : ''} collected` : 'Not visited yet'));
   return h('div', lines);
 }
 
-function renderSide() {
-  const s = app.side; s.innerHTML = '';
+/** Where you are: over the map on big screens, in the header on phones. */
+function renderDest() {
+  if (!app.destBox) return;
+  const t = S.trip, cur = t && t.current;
+  const hidden = cur && cur.mystery && !cur.revealed;
+  const p = app.place || {};
+  let label, name, sub, extra = [];
+  if (!cur) {
+    label = t ? `Trip ${t.number}` : 'No trip';
+    name = t ? (t.tickets > 0 ? 'Where to?' : 'Trip complete') : 'Radio Passport';
+    sub = t ? (t.tickets > 0 ? `${t.tickets} ticket${t.tickets === 1 ? '' : 's'} left · pick a country` : 'Out of tickets · head home') : 'Tune in · travel · collect';
+  } else if (hidden) {
+    label = 'Mystery flight'; name = 'Somewhere…';
+    const left = 3 - cur.guesses.length;
+    sub = `Listen closely${left > 0 ? ` · ${left} bonus guess${left > 1 ? 'es' : ''}` : ''}`;
+    extra.push(h('button.btn.small', { on: { click: startGuess } }, 'Guess the country'));
+  } else {
+    const c = byCC[cur.cc], info = p.info && S.trip.current === cur ? p.info : null;
+    const lt = info ? api.localTime(p.wx, info) : null;
+    label = 'Destination'; name = c.name;
+    sub = [lt ? `${lt.label} local` : null, p.wx ? `${temp(p.wx.temp)} ${p.wx.desc.toLowerCase()}` : null, info && info.capital ? `Capital ${info.capital}` : null].filter(Boolean).join(' · ');
+    if (dailyCountry() === cur.cc && !S.dailyVisits.includes(todayStr())) extra.push(h('span.badge.gold', `★ Featured · +${CONFIG.BONUS_DAILY_COUNTRY} mi`));
+    if (p.holiday) extra.push(h('span.badge', `Holiday: ${p.holiday.name}`));
+    if (cur.guessedRight) extra.push(h('span.badge.gold', 'Guessed it'));
+  }
+  const heartBtn = cur && !hidden ? heart('places', () => ({ id: cur.cc, name: byCC[cur.cc].name })) : null;
+  app.destBox.replaceChildren(...[h('div.dest-label', label), h('div.dest-name', name, heartBtn), h('div.dest-sub', sub), extra.length ? h('div.badges', extra) : null].filter(Boolean));
+  const phoneSub = cur ? [sub, `${t.tickets} ticket${t.tickets === 1 ? '' : 's'} left`].filter(Boolean).join(' · ') : sub;
+  app.destHead.replaceChildren(h('div.dh-name', name), h('div.dh-sub', phoneSub));
+}
+
+/** Trip, today and passport: under the deck on big screens, under the map on phones. */
+function renderInfo() {
+  const s = app.info; if (!s) return; s.innerHTML = '';
   const t = S.trip;
-  // Trip card
-  const trip = h('div.card.trip-card');
+  const trip = h('div.block.trip-block');
   if (!t) {
-    trip.append(h('h3', 'Ready for a trip?'),
-      h('p', `Each trip comes with ${store.ticketsPerTrip()} travel tickets. Spend one to fly somewhere, then turn the dial to find live broadcasts.`),
-      h('button.btn.big', { on: { click: () => { startTrip(); toast('Bon voyage! Pick a country on the map.', { icon: '🧳' }); } } }, '🧳 Start a new trip'));
+    trip.append(h('div.block-head', 'Next trip'),
+      h('p', `${store.ticketsPerTrip()} tickets. Fly somewhere, then tune the band to find live broadcasts.`),
+      h('button.btn.primary.wide', { on: { click: () => { audio.unlock(); startTrip(); toast('Bon voyage! Pick a country on the map.'); if (isPhone()) setTab('map'); } } }, 'Start a new trip'));
   } else {
     const cur = t.current;
-    trip.append(h('h3', `Trip #${t.number}`),
-      h('div.trip-stats', h('span', `🎫 ${t.tickets}/${t.ticketsMax} tickets`), h('span', `🖃 ${t.stamps.length} stamps`), h('span', `✦ ${fmt(t.miles)} mi`)));
-    if (cur) {
-      const hidden = cur.mystery && !cur.revealed;
-      trip.append(h('button.btn.big', { on: { click: () => showTuner() } }, hidden ? '📻 Back to the mystery dial' : ['📻 Back to the dial in ', (byCC[cur.cc] || {}).name]));
-    }
-    trip.append(h('p.dim', t.tickets > 0 ? 'Click any unlocked country to fly there.' : 'Out of tickets. Finish listening, then head home to wrap up the trip.'));
-    if (S.settings.explorer && t.tickets > 0) trip.append(h('button.btn.ghost.wide', { on: { click: mysteryFlight } }, '❓ Mystery flight (Explorer Mode)'));
-    trip.append(h('button.btn.ghost.wide', { on: { click: endTripPrompt } }, '🏠 Head home & end trip'));
+    trip.append(h('div.block-head', `Trip ${t.number}`, h('span', `${t.tickets} / ${t.ticketsMax} tickets`)),
+      h('div.stats3', h('div', h('b', t.stamps.length), h('span', 'stamps')), h('div', h('b', t.legs.length), h('span', 'flights')), h('div', h('b', fmt(t.miles)), h('span', 'miles'))));
+    if (cur && isPhone()) trip.append(h('button.btn.wide', { on: { click: () => setTab('radio') } }, cur.mystery && !cur.revealed ? 'Back to the mystery dial' : `Back to the radio in ${byCC[cur.cc].name}`));
+    if (t.tickets > 0) trip.append(h('p.dim.small', cur ? 'Pick another country on the map to fly onward.' : 'Pick any unlocked country on the map.'));
+    else trip.append(h('p.dim.small', 'Out of tickets. Listen as long as you like, then head home to wrap up the trip.'));
+    if (S.settings.explorer && t.tickets > 0) trip.append(h('button.btn.wide', { on: { click: mysteryFlight } }, 'Mystery flight'));
+    trip.append(h('button.btn.ghost.wide', { on: { click: endTripPrompt } }, 'Head home & end trip'));
   }
   s.append(trip);
 
-  // Today card
-  const d = dailyCountry(), dc = byCC[d];
-  const today = h('div.card.today-card', h('h3', 'Today'), h('div.dim', new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })));
-  const doneToday = S.dailyVisits.includes(todayStr());
-  today.append(h('div.featured', { on: { click: () => { app.map.focusCountry(d); onMapPick(d); } } },
-    flag(d, 40, dc.flag), h('div', h('div.feat-label', '★ Featured country'), h('div.feat-name', dc.name),
-      h('div.dim', doneToday ? '✓ Bonus collected today' : `+${CONFIG.BONUS_DAILY_COUNTRY} miles for a stamp here today`))));
-  const hol = Object.entries(app.holidaysToday);
-  if (hol.length) {
-    today.append(h('div.hol-title', '🎉 Public holidays today'));
-    const ul = h('div.hol-list');
-    for (const [cc, name] of hol.slice(0, 12)) {
-      const c = byCC[cc]; if (!c) continue;
-      ul.append(h('button.hol', { title: name, on: { click: () => { app.map.focusCountry(cc); onMapPick(cc); } } }, flag(cc, 20, c.flag), ' ', c.name, h('span.dim', ` · ${name}`)));
-    }
-    today.append(ul);
-  } else today.append(h('div.dim.small', 'No public holidays found for today.'));
+  const today = todayBlock();
+  today.classList.add('today-phone');
   s.append(today);
+  if (app.todaySlot) app.todaySlot.replaceChildren(todayBlock());
 
-  // Collection snapshot
   const done = Object.keys(S.completedSets).length;
   const countries = new Set(S.postcards.map(p => p.cc)).size;
-  s.append(h('div.card.snap-card', h('h3', 'Your passport'),
-    h('div.snap', h('div', h('b', S.postcards.length), h('span', 'stamps')), h('div', h('b', countries), h('span', 'countries')), h('div', h('b', `${done}/${SETS.length}`), h('span', 'sets'))),
-    h('button.btn.ghost.wide', { on: { click: () => openAlbum(app) } }, '📔 Open passport')));
-  // offer the app, once there's a reason to come back to it
+  s.append(h('div.block', h('div.block-head', 'Passport'),
+    h('div.stats3', h('div', h('b', S.postcards.length), h('span', 'stamps')), h('div', h('b', countries), h('span', 'countries')), h('div', h('b', `${done}/${SETS.length}`), h('span', 'sets'))),
+    h('button.btn.ghost.wide', { on: { click: () => openAlbum(app) } }, 'Open passport')));
   const how = installMode();
   if (S.postcards.length && !S.settings.installHintDismissed && (how === 'prompt' || how === 'ios')) {
-    s.append(h('div.card.install-card',
-      h('button.modal-x', { title: 'Not now', 'aria-label': 'Not now', on: { click: () => { S.settings.installHintDismissed = true; store.save(); renderSide(); } } }, '×'),
-      h('h3', '📲 Get the app'),
+    s.append(h('div.block.install-card',
+      h('button.modal-x', { title: 'Not now', 'aria-label': 'Not now', on: { click: () => { S.settings.installHintDismissed = true; store.save(); renderInfo(); } } }, '✕'),
+      h('div.block-head', 'Get the app'),
       h('p.dim.small', 'Put Radio Passport on your home screen: its own icon, full screen, no browser bars.'),
       h('button.btn.wide', { on: { click: installApp } }, how === 'ios' ? 'Show me how' : 'Install Radio Passport')));
   }
+}
+
+function todayBlock() {
+  const d = dailyCountry(), dc = byCC[d];
+  const doneToday = S.dailyVisits.includes(todayStr());
+  const today = h('div.block.today-block', h('div.block-head', 'Today', h('span', new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }))),
+    h('button.featured', { on: { click: () => { app.map.focusCountry(d); showMap(); onMapPick(d); } } },
+      flag(d, 40, dc.flag), h('div', h('div.feat-label', '★ Featured country'), h('div.feat-name', dc.name),
+        h('div.dim.small', doneToday ? 'Bonus collected today' : `+${CONFIG.BONUS_DAILY_COUNTRY} miles for a stamp here today`))));
+  const hol = Object.entries(app.holidaysToday);
+  if (hol.length) {
+    const ul = h('div.hol-list');
+    for (const [cc, name] of hol.slice(0, 12)) {
+      const c = byCC[cc]; if (!c) continue;
+      ul.append(h('button.hol', { title: name, on: { click: () => { showMap(); app.map.focusCountry(cc); onMapPick(cc); } } }, flag(cc, 20, c.flag), h('span', c.name), h('span.dim', name)));
+    }
+    today.append(h('div.sub-head', 'Holidays today'), ul);
+  }
+  return today;
 }
 
 // ── installable app ──────────────────────────────────────────
@@ -299,8 +432,8 @@ async function installApp() {
     const p = window.rpInstallPrompt; window.rpInstallPrompt = null;
     p.prompt();
     const { outcome } = await p.userChoice;
-    if (outcome === 'accepted') toast('Installed! Look for the radio on your home screen.', { icon: '📲', ms: 5000 });
-    renderSide();
+    if (outcome === 'accepted') toast('Installed! Look for the radio on your home screen.', { ms: 5000 });
+    renderInfo();
     return;
   }
   modal(installHelp(how), { cls: 'small' });
@@ -322,7 +455,7 @@ function installHelp(how) {
     h('p', 'Open your browser\'s menu and choose ', h('b', 'Install app'), ' or ', h('b', 'Add to Home screen'), '. In Chrome and Edge on a computer there\'s also an install icon at the right end of the address bar.'),
     h('p.dim.small', 'Firefox on computers can\'t install web apps; Chrome, Edge, Safari (Mac) and every phone browser can.')];
 }
-document.addEventListener('rp:installable', () => { if (app.side) renderSide(); });
+document.addEventListener('rp:installable', () => renderInfo());
 
 function onMapPick(cc) {
   audio.unlock();
@@ -331,30 +464,31 @@ function onMapPick(cc) {
   const t = S.trip;
   const locked = !S.regions.includes(c.region);
   const isCurrent = t && t.current && t.current.cc === cc && (!t.current.mystery || t.current.revealed);
+  app.map.pick(cc);
   const body = [h('div.fly-head', flag(cc, 56, c.flag), h('div', h('h2', c.name, ' ', heart('places', () => ({ id: cc, name: c.name }))), h('div.dim', `${c.capital ? c.capital + ' · ' : ''}${REGIONS[c.region].name}`)))];
   const badges = h('div.badges');
   if (dailyCountry() === cc) badges.append(h('span.badge.gold', `★ Featured today +${CONFIG.BONUS_DAILY_COUNTRY} mi`));
-  if (app.holidaysToday[cc]) badges.append(h('span.badge', `🎉 ${app.holidaysToday[cc]}`));
-  const n = visitedCounts()[cc]; if (n) badges.append(h('span.badge', `🖃 ${n} collected`));
-  if (S.upgrades.ferry && isNightAt(c.lat, c.lng)) badges.append(h('span.badge.night', '🌙 Night-time'));
+  if (app.holidaysToday[cc]) badges.append(h('span.badge', `Holiday: ${app.holidaysToday[cc]}`));
+  const n = visitedCounts()[cc]; if (n) badges.append(h('span.badge', `${n} stamp${n > 1 ? 's' : ''} collected`));
+  if (S.upgrades.ferry && isNightAt(c.lat, c.lng)) badges.append(h('span.badge.night', 'Night-time'));
   body.push(badges);
   let m;
   const actions = h('div.row.end');
   if (locked) {
     const cost = regionCost();
     body.push(h('p', `${REGIONS[c.region].name} isn't on your route map yet.`));
-    actions.append(h('button.btn' + (S.miles >= cost ? '' : '.disabled'), { disabled: S.miles < cost, on: { click: () => { buyRegion(c.region); m.close(); onMapPick(cc); } } }, `🔓 Unlock ${REGIONS[c.region].name} · ${fmt(cost)} mi`));
+    actions.append(h('button.btn' + (S.miles >= cost ? '' : '.disabled'), { disabled: S.miles < cost, on: { click: () => { buyRegion(c.region); m.close(); onMapPick(cc); } } }, `Unlock ${REGIONS[c.region].name} · ${fmt(cost)} mi`));
   } else if (isCurrent) {
-    actions.append(h('button.btn', { on: { click: () => { m.close(); showTuner(); } } }, '📻 Back to the dial'));
+    actions.append(h('button.btn.primary', { on: { click: () => { m.close(); showTuner(); } } }, 'Back to the radio'));
   } else if (t && t.tickets <= 0) {
     body.push(h('p', 'You are out of tickets for this trip. Head home to finish it and start a fresh one.'));
-    actions.append(h('button.btn', { on: { click: () => { m.close(); endTripPrompt(); } } }, '🏠 Head home'));
+    actions.append(h('button.btn', { on: { click: () => { m.close(); endTripPrompt(); } } }, 'Head home'));
   } else {
     if (!t) body.push(h('p.dim', `This starts a new trip with ${store.ticketsPerTrip()} tickets.`));
-    actions.append(h('button.btn', { on: { click: () => { m.close(); flyTo(cc); } } }, `✈ Fly here · 1 ticket`));
+    actions.append(h('button.btn.primary', { on: { click: () => { m.close(); flyTo(cc); } } }, `Fly here · 1 ticket`));
   }
   body.push(actions);
-  m = modal(body, { cls: 'small fly-modal' });
+  m = modal(body, { cls: 'small fly-modal', onClose: () => app.map.pick(null) });
 }
 
 // ── trips ────────────────────────────────────────────────────
@@ -362,27 +496,29 @@ function startTrip() {
   S.tripCount += 1;
   const before = {}; for (const set of SETS) before[set.id] = setProgress(set, S.postcards).have;
   S.trip = { id: 't' + Date.now(), number: S.tripCount, startedAt: new Date().toISOString(), tickets: store.ticketsPerTrip(), ticketsMax: store.ticketsPerTrip(), stamps: [], miles: 0, legs: [], setsBefore: before, setsCompleted: [], current: null };
-  store.save(); renderHeader(); renderSide();
+  store.save(); renderHeader(); if (!app.tuner) renderIdle(); else renderInfo();
 }
 
 async function flyTo(cc, { mystery = false } = {}) {
   if (!S.trip) startTrip();
   if (S.trip.tickets <= 0) return;
   const c = byCC[cc];
-  const wait = toast(mystery ? 'Checking the airwaves at a secret destination…' : `Checking the airwaves over ${c.name}…`, { icon: '📡', ms: 2500 });
+  toast(mystery ? 'Checking the airwaves at a secret destination…' : `Checking the airwaves over ${c.name}…`, { ms: 2500 });
   const list = await api.getStations(cc);
-  if (list === null) { toast('The radio directory is unreachable right now. Your ticket is safe. Try again in a moment.', { icon: '📵', ms: 5000 }); return false; }
-  if (!list.length) { if (!mystery) toast(`No playable live streams in ${c.name} right now. Ticket not used.`, { icon: '📻', ms: 4500 }); return false; }
+  if (list === null) { toast('The radio directory is unreachable right now. Your ticket is safe. Try again in a moment.', { ms: 5000 }); return false; }
+  if (!list.length) { if (!mystery) toast(`No playable live streams in ${c.name} right now. Ticket not used.`, { ms: 4500 }); return false; }
   const n = store.stationsPerDial();
   const stations = api.pickStations(list, n, collectedSet());
   const from = S.trip.current ? S.trip.current.cc : (S.trip.legs[S.trip.legs.length - 1] || null);
   S.trip.tickets -= 1;
   S.trip.legs.push(cc);
   S.trip.current = { cc, mystery, revealed: !mystery, guesses: [], guessedRight: false, stations, freqs: assignFrequencies(stations.length), lock: {}, dead: {}, found: {}, stamped: [], landedAt: new Date().toISOString() };
-  store.save(); renderHeader(); renderSide();
+  store.save();
   if (app.tuner) { app.tuner.destroy(); app.tuner = null; }
+  app.place = {};
   audio.stopStream(); audio.setStatic(0);
-  if (!mystery) await app.map.flight(from, cc);
+  renderHeader(); renderMap();
+  if (!mystery && (!isPhone() || app.tab === 'map')) await app.map.flight(from, cc);
   showTuner();
   return true;
 }
@@ -397,7 +533,7 @@ async function mysteryFlight() {
     const ok = await flyTo(c.cc, { mystery: true });
     if (ok !== false) return;
   }
-  toast('The mystery airline is grounded right now. Try again soon.', { icon: '🛬' });
+  toast('The mystery airline is grounded right now. Try again soon.');
 }
 
 function endTripPrompt() {
@@ -420,7 +556,7 @@ function endTrip() {
   const countries = [...new Set(cards.map(p => p.cc))];
   S.lastTripSummary = { number: t.number, stamps: cards.length, miles: t.miles, countries, sets: progressed.map(x => x.set.id) };
   S.trip = null; store.save();
-  showMap(); renderHeader(); renderSide(); renderMap();
+  renderIdle(); showMap(); renderHeader();
 
   const body = [
     h('div.summary-head', h('div.summary-stamp', 'TRIP', h('br'), `#${t.number}`, h('br'), 'COMPLETE'),
@@ -444,31 +580,23 @@ function endTrip() {
   const m = modal(body, { cls: 'summary' });
 }
 
-// ── tuner screen ─────────────────────────────────────────────
+// ── screens ──────────────────────────────────────────────────
 function showMap() {
-  app.mapScreen.classList.remove('hidden');
-  app.tunerScreen.classList.add('hidden');
-  if (app.tuner) app.tuner.setActive(false);
-  renderMap(); renderSide();
+  setTab('map');
+  renderMap(); renderInfo();
 }
 
 function showTuner() {
   const cur = S.trip && S.trip.current;
-  if (!cur) return showMap();
-  app.mapScreen.classList.add('hidden');
-  app.tunerScreen.classList.remove('hidden');
-  if (!app.tuner) buildTuner(); else { app.tuner.setActive(true); app.tuner.setExplorer(cur.mystery && !cur.revealed); }
-  renderPlaceCard();
+  if (!cur) { renderIdle(); return showMap(); }
+  if (!app.tuner) buildTuner(); else app.tuner.setExplorer(cur.mystery && !cur.revealed);
+  setTab('radio');
+  renderDest();
 }
 
 function buildTuner() {
   const cur = S.trip.current;
-  app.tunerScreen.innerHTML = '';
-  app.placeCard = h('div.place-card');
-  const back = h('button.btn.ghost', { on: { click: showMap } }, '🗺 Map');
-  const radioBox = h('div.radio-box');
-  app.tunerScreen.append(h('div.tuner-top', back, app.placeCard), radioBox);
-  app.tuner = new Tuner(radioBox, {
+  app.tuner = new Tuner({
     stations: cur.stations, freqs: cur.freqs, lock: cur.lock, dead: cur.dead, found: cur.found || (cur.found = {}),
     stamped: new Set(cur.stamped), collected: collectedSet(),
     scanner: S.upgrades.scanner > 0, explorer: cur.mystery && !cur.revealed,
@@ -490,72 +618,50 @@ function buildTuner() {
     },
     onChange: () => store.save(),
   });
+  app.bandSlot.replaceChildren(app.tuner.band);
+  app.lcdSlot.replaceChildren(app.tuner.display);
+  app.deckSlot.replaceChildren(app.tuner.deck);
+  app.presetSlot.replaceChildren(app.tuner.presets);
+  app.tuner.setActive(!isPhone() || app.tab === 'radio');
+  renderInfo();
   // persist lock progress now and then
   clearInterval(app._saveLoop);
   app._saveLoop = setInterval(() => { if (S.trip && S.trip.current) store.save(); }, 5000);
-  // place info (async; each part optional)
   loadPlace(cur);
 }
 
 async function loadPlace(cur) {
-  cur.info = null;
+  app.place = {};
+  renderDest();
   const info = await api.getCountryInfo(cur.cc);
-  if (S.trip.current !== cur) return;
+  if (S.trip?.current !== cur) return;
   app.place = { info };
-  renderPlaceCard();
-  const [wx, ] = await Promise.all([api.getWeather(info.capLat, info.capLng)]);
-  if (S.trip.current !== cur) return;
+  renderDest();
+  const wx = await api.getWeather(info.capLat, info.capLng);
+  if (S.trip?.current !== cur) return;
   app.place.wx = wx;
   const lt = api.localTime(wx, info);
   app.place.holiday = lt ? await api.holidayOn(cur.cc, lt.date) : null;
-  if (S.trip.current !== cur) return;
-  renderPlaceCard();
-}
-
-function renderPlaceCard() {
-  const cur = S.trip && S.trip.current; if (!cur || !app.placeCard) return;
-  const c = byCC[cur.cc];
-  const pc = app.placeCard; pc.innerHTML = '';
-  const hidden = cur.mystery && !cur.revealed;
-  const t = S.trip;
-  if (hidden) {
-    pc.append(h('div.place-flag.mystery', '?'), h('div.place-main', h('div.place-name', 'Somewhere…'),
-      h('div.place-sub', `Listen closely. ${3 - cur.guesses.length > 0 ? `${3 - cur.guesses.length} guess${3 - cur.guesses.length > 1 ? 'es' : ''} for bonus miles` : ''}`)),
-      h('button.btn', { on: { click: startGuess } }, '🧭 Guess the country'));
-  } else {
-    const p = app.place || {};
-    const info = p.info;
-    const lt = api.localTime(p.wx, info);
-    const wxIcon = p.wx ? (p.wx.kind === 'clear' && !p.wx.isDay ? api.WEATHER_ICON.clearNight : api.WEATHER_ICON[p.wx.kind]) : '';
-    pc.append(h('div.place-flag', flag(cur.cc, 64, c.flag)),
-      h('div.place-main',
-        h('div.place-name', c.name, heart('places', () => ({ id: cur.cc, name: c.name })), cur.guessedRight ? h('span.badge.gold', '👂 guessed!') : null),
-        h('div.place-sub', [info && info.capital ? `Capital: ${info.capital}` : null, lt ? `🕰 ${lt.label} local` : null,
-          p.wx ? `${wxIcon} ${p.wx.desc}, ${temp(p.wx.temp)}` : null].filter(Boolean).join('  ·  ')),
-        h('div.badges',
-          dailyCountry() === cur.cc && !S.dailyVisits.includes(todayStr()) ? h('span.badge.gold', `★ Featured today: +${CONFIG.BONUS_DAILY_COUNTRY} mi on your first stamp`) : null,
-          p.holiday ? h('span.badge', `🎉 Holiday: ${p.holiday.name}`) : null)));
-  }
-  pc.append(h('div.place-trip', h('div.dim', `🎫 ${t.tickets} left`),
-    t.tickets > 0 ? h('button.btn.ghost', { on: { click: showMap } }, '✈ Fly onward') : h('button.btn.ghost', { on: { click: endTripPrompt } }, '🏠 Head home')));
+  if (S.trip?.current !== cur) return;
+  renderDest();
 }
 
 // ── Explorer mode guessing ───────────────────────────────────
 function startGuess() {
   const cur = S.trip.current;
-  app.mapScreen.classList.remove('hidden');
-  app.tunerScreen.classList.add('hidden');
-  if (app.tuner) app.tuner.setActive(false, { keepStatic: false });
+  setTab('map');
   app.guessBanner.classList.remove('hidden');
+  document.body.classList.add('guessing');
   const left = () => 3 - cur.guesses.length;
   const banner = () => {
     app.guessBanner.innerHTML = '';
-    app.guessBanner.append(h('span', `🧭 Where is this broadcast from? Click a country. ${left() > 0 ? `(${left()} bonus guess${left() > 1 ? 'es' : ''} left)` : ''}`),
+    app.guessBanner.append(h('span', `Where is this broadcast from? Pick a country.${left() > 0 ? ` ${left()} bonus guess${left() > 1 ? 'es' : ''} left.` : ''}`),
       h('button.btn.ghost', { on: { click: finish } }, 'Back to the radio'));
   };
   const finish = () => {
     app.guessing = null;
     app.guessBanner.classList.add('hidden');
+    document.body.classList.remove('guessing');
     renderMap({ mode: 'fly', guessed: [] });
     showTuner();
   };
@@ -569,7 +675,7 @@ function startGuess() {
       cur.revealed = true; cur.guessedRight = true;
       if (bonus) addMiles(bonus);
       store.save();
-      toast(`Yes! It's ${byCC[cc].name}.${bonus ? ` +${bonus} miles` : ''}`, { icon: '🎯', ms: 4000 });
+      toast(`Yes! It's ${byCC[cc].name}.${bonus ? ` +${bonus} miles` : ''}`, { ms: 4000 });
       reveal(); finish();
       return;
     }
@@ -578,15 +684,15 @@ function startGuess() {
     renderMap({ mode: 'guess', guessed: cur.guesses });
     if (cur.guesses.length >= 3) {
       cur.revealed = true; store.save();
-      toast(`Not quite: it was ${byCC[cur.cc].name}. Still yours to stamp!`, { icon: '🗺', ms: 4500 });
+      toast(`Not quite: it was ${byCC[cur.cc].name}. Still yours to stamp!`, { ms: 4500 });
       reveal(); finish();
-    } else { toast(`Not ${byCC[cc].name}. Listen again and try once more.`, { icon: '👂' }); banner(); }
+    } else { toast(`Not ${byCC[cc].name}. Listen again and try once more.`); banner(); renderDest(); }
   };
 }
 function reveal() {
   if (app.tuner) app.tuner.setExplorer(false);
   loadPlace(S.trip.current);
-  renderSide();
+  renderInfo();
 }
 
 // ── stamping ─────────────────────────────────────────────────
@@ -603,7 +709,7 @@ async function stamp(st) {
 
   const c = byCC[cur.cc];
   // developing modal
-  const dev = modal(h('div.developing', h('div.dev-stamp', '🖃'), h('p', 'Developing your postcard…')), { cls: 'small', dismissable: false });
+  const dev = modal(h('div.developing', h('div.dev-stamp'), h('p', 'Developing your postcard…')), { cls: 'small', dismissable: false });
   const info = await api.getCountryInfo(cur.cc);
   const lat = st.geo ? st.geo[0] : info.capLat, lng = st.geo ? st.geo[1] : info.capLng;
   const [wx, wiki, art] = await Promise.all([
@@ -658,7 +764,7 @@ async function stamp(st) {
   for (const set of done) { S.completedSets[set.id] = new Date().toISOString(); t.setsCompleted.push(set.id); addMiles(set.reward); }
   store.save();
   dev.close();
-  renderHeader(); renderPlaceCard();
+  renderHeader(); renderDest();
 
   // touched sets (progress changed by this card)
   const touched = SETS.filter(set => {
@@ -683,7 +789,7 @@ function showStampModal(p, lines, done, touched) {
       h('div.row.end', h('button.btn', { on: { click: () => m.close() } }, 'Back to the dial'))),
   ];
   const m = modal(body, { cls: 'stamp-modal' });
-  if (done.length) setTimeout(() => done.forEach((s, i) => setTimeout(() => toast(`Set complete: ${s.name}! +${s.reward} mi`, { icon: s.icon, ms: 5000 }), i * 600)), 900);
+  if (done.length) setTimeout(() => done.forEach((s, i) => setTimeout(() => toast(`Set complete: ${s.name}! +${s.reward} mi`, { ms: 5000 }), i * 600)), 900);
 }
 
 // ── shop ─────────────────────────────────────────────────────
@@ -691,8 +797,8 @@ function buyRegion(r) {
   const cost = regionCost();
   if (S.miles < cost || S.regions.includes(r)) return;
   S.miles -= cost; S.regions.push(r); store.save();
-  toast(`${REGIONS[r].name} added to your route map!`, { icon: '🗺' });
-  renderHeader(); renderMap(); renderSide();
+  toast(`${REGIONS[r].name} added to your route map!`);
+  renderHeader(); renderMap(); renderInfo();
 }
 
 function openShop() {
@@ -700,18 +806,18 @@ function openShop() {
   const body = h('div.shop');
   const render = () => {
     body.innerHTML = '';
-    body.append(h('div.shop-head', h('h2', '🛍 Duty Free'), h('div.miles.big', h('span.miles-icon', '✦'), fmt(S.miles), h('span.miles-unit', 'mi'))));
+    body.append(h('div.shop-head', h('h2', 'Duty Free'), h('div.miles.big', fmt(S.miles), h('span.miles-unit', 'mi'))));
     const item = (icon, name, desc, cost, owned, onBuy, extra) => h('div.shop-item' + (owned ? '.owned' : ''),
       h('div.shop-icon', icon), h('div.shop-text', h('b', name), h('div.dim', desc), extra || null),
       owned ? h('span.owned-tag', owned === true ? 'Owned' : owned)
-        : h('button.btn' + (S.miles >= cost ? '' : '.disabled'), { disabled: S.miles < cost, on: { click: () => { if (S.miles < cost) return; S.miles -= cost; onBuy(); store.save(); renderHeader(); renderSide(); renderMap(); render(); } } }, `${fmt(cost)} mi`));
+        : h('button.btn' + (S.miles >= cost ? '' : '.disabled'), { disabled: S.miles < cost, on: { click: () => { if (S.miles < cost) return; S.miles -= cost; onBuy(); store.save(); renderHeader(); renderInfo(); renderMap(); render(); } } }, `${fmt(cost)} mi`));
 
     body.append(h('h3', 'Upgrades'));
     for (const [id, u] of Object.entries(UPGRADES)) {
       const lvl = S.upgrades[id], max = u.costs.length;
       const pips = max > 1 ? h('div.pips', Array.from({ length: max }, (_, i) => h('span.pip' + (i < lvl ? '.on' : '')))) : null;
       body.append(item(u.icon, u.name, u.desc, u.costs[lvl], lvl >= max ? (max > 1 ? 'Maxed' : true) : false, () => {
-        S.upgrades[id]++; toast(`${u.name} acquired!`, { icon: u.icon });
+        S.upgrades[id]++; toast(`${u.name} acquired!`, {});
         if (S.trip && id === 'tickets') { S.trip.tickets++; S.trip.ticketsMax++; }
         if (app.tuner && id === 'scanner') app.tuner.o.scanner = true;
       }, pips));
@@ -726,7 +832,7 @@ function openShop() {
     for (const [id, c] of Object.entries(COVERS)) {
       const own = S.cosmetics.ownedCovers.includes(id), sel = S.cosmetics.cover === id;
       covers.append(h('button.swatch' + (sel ? '.selected' : ''), { title: c.name, on: { click: () => {
-        if (own) { S.cosmetics.cover = id; } else if (S.miles >= c.cost) { S.miles -= c.cost; S.cosmetics.ownedCovers.push(id); S.cosmetics.cover = id; toast(`New cover: ${c.name}`, { icon: '📔' }); } else return;
+        if (own) { S.cosmetics.cover = id; } else if (S.miles >= c.cost) { S.miles -= c.cost; S.cosmetics.ownedCovers.push(id); S.cosmetics.cover = id; toast(`New cover: ${c.name}`); } else return;
         store.save(); renderHeader(); render();
       } } }, h('div.mini-cover', { style: { background: c.color, color: c.accent } }, '✈'), h('div.sw-name', c.name), h('div.dim.small', own ? (sel ? 'In use' : 'Owned') : `${fmt(c.cost)} mi`)));
     }
@@ -735,7 +841,7 @@ function openShop() {
     for (const [id, c] of Object.entries(INKS)) {
       const own = S.cosmetics.ownedInks.includes(id), sel = S.cosmetics.ink === id;
       inks.append(h('button.swatch' + (sel ? '.selected' : ''), { title: c.name, on: { click: () => {
-        if (own) { S.cosmetics.ink = id; } else if (S.miles >= c.cost) { S.miles -= c.cost; S.cosmetics.ownedInks.push(id); S.cosmetics.ink = id; toast(`New ink: ${c.name}`, { icon: '🖋' }); } else return;
+        if (own) { S.cosmetics.ink = id; } else if (S.miles >= c.cost) { S.miles -= c.cost; S.cosmetics.ownedInks.push(id); S.cosmetics.ink = id; toast(`New ink: ${c.name}`); } else return;
         store.save(); renderHeader(); render();
       } } }, h('div.mini-ink' + (c.foil ? '.foil' : ''), { style: { color: c.color, borderColor: c.color } }, 'PAR AVION'), h('div.sw-name', c.name), h('div.dim.small', own ? (sel ? 'In use' : 'Owned') : `${fmt(c.cost)} mi`)));
     }
@@ -755,32 +861,35 @@ function openSettings() {
       if (app.tuner) { app.tuner.destroy(); app.tuner = null; }
       audio.stopAll();
       S = await store.importPassport(f);
-      m.close(); buildLayout(); toast(`Passport imported: ${S.postcards.length} stamps.`, { icon: '📥' });
-    } catch (e) { toast('Import failed: ' + e.message, { icon: '⚠️', ms: 5000 }); }
+      m.close(); buildLayout(); toast(`Passport imported: ${S.postcards.length} stamps.`);
+    } catch (e) { toast('Import failed: ' + e.message, { ms: 5000 }); }
   });
   const explorer = h('input', { type: 'checkbox', checked: S.settings.explorer });
-  explorer.addEventListener('change', () => { S.settings.explorer = explorer.checked; store.save(); renderSide(); });
-  const units = h('select', { on: { change: e => { S.settings.units = e.target.value; setTempUnit(S.settings.units); store.save(); renderPlaceCard(); } } },
+  explorer.addEventListener('change', () => { S.settings.explorer = explorer.checked; store.save(); renderInfo(); });
+  const units = h('select', { on: { change: e => { S.settings.units = e.target.value; setTempUnit(S.settings.units); store.save(); renderDest(); } } },
     h('option', { value: 'F', selected: S.settings.units !== 'C' }, '°F (Fahrenheit)'), h('option', { value: 'C', selected: S.settings.units === 'C' }, '°C (Celsius)'));
+  const theme = h('select', { on: { change: e => { S.settings.theme = e.target.value; store.save(); applyTheme(); } } },
+    ...[['auto', 'Match my device'], ['dark', 'Dark: receiver'], ['light', 'Light: air mail']].map(([v, t]) => h('option', { value: v, selected: (S.settings.theme || 'auto') === v }, t)));
   const m = modal([
-    h('h2', '⚙ Settings & backup'),
+    h('h2', 'Settings & backup'),
+    h('label.toggle.units', h('div', h('b', 'Look'), h('div.dim', 'Dark amber or light air mail.')), theme),
     h('label.toggle.units', h('div', h('b', 'Temperature'), h('div.dim', 'For weather on the radio and on your postcards.')), units),
     h('label.toggle', explorer, h('div', h('b', 'Explorer Mode'), h('div.dim', 'Adds “Mystery flights”: you land somewhere unknown, listen, and guess the country on the map for bonus miles before stamping.'))),
-    h('h3', '📲 App'),
+    h('h3', 'App'),
     (() => { const how = installMode(); return h('div.row',
       how === 'installed' ? h('span.dim', 'You\'re using the installed app. ✓')
-        : h('button.btn', { on: { click: () => { if (installMode() !== 'prompt') m.close(); installApp(); } } }, '📲 Install Radio Passport'),
+        : h('button.btn', { on: { click: () => { if (installMode() !== 'prompt') m.close(); installApp(); } } }, 'Install Radio Passport'),
       how === 'installed' ? null : h('span.dim.small', 'Its own icon, full screen, opens even without a connection.')); })(),
     h('h3', 'Backup'),
     h('p.dim', 'Your passport saves itself automatically after every change, in this browser\'s own storage for this site (localStorage, not cookies). It stays put between visits and restarts. You do not need to export after every session.'),
     h('p.dim', 'It can be lost if you clear this site\'s data or browsing history, use a private/incognito window, or switch browser or device. Each copy of the game (the website, or index.html on your computer) also keeps its own separate save. An exported file is your safety net, and how you move a passport between them.'),
     h('p.small', storageLine()),
     h('div.row',
-      h('button.btn', { on: { click: () => { store.exportPassport(); toast('Passport exported.', { icon: '💾' }); } } }, '💾 Export passport'),
-      h('button.btn.ghost', { on: { click: () => file.click() } }, '📥 Import passport'), file),
+      h('button.btn', { on: { click: () => { store.exportPassport(); toast('Passport exported.'); } } }, 'Export passport'),
+      h('button.btn.ghost', { on: { click: () => file.click() } }, 'Import passport'), file),
     h('h3', 'Housekeeping'),
     h('div.row',
-      h('button.btn.ghost', { on: { click: () => { api.purgeCache(); toast('API cache cleared.', { icon: '🧹' }); } } }, '🧹 Clear API cache'),
+      h('button.btn.ghost', { on: { click: () => { api.purgeCache(); toast('API cache cleared.'); } } }, 'Clear API cache'),
       h('button.btn.ghost.danger', { on: { click: async () => {
         if (!await confirmBox('Reset passport?', 'This erases every stamp, mile and upgrade in this browser. Export first if you want a copy.', 'Erase everything')) return;
         if (!await confirmBox('Really erase?', 'There is no undo.', 'Yes, erase')) return;
@@ -803,13 +912,13 @@ function boot() {
   buildLayout();
   // resume a trip in progress
   if (S.trip && S.trip.current) {
-    toast(`Welcome back! Your trip is still on.`, { icon: '🧳' });
+    toast(`Welcome back! Your trip is still on.`);
   }
   // gentle backup reminder: only when there's something new worth saving
   const since = S.postcards.length - (S.stampsAtExport || 0);
   const age = S.lastExport ? (Date.now() - new Date(S.lastExport)) / 864e5 : Infinity;
   if (since >= 5 && age > CONFIG.BACKUP_REMINDER_DAYS) {
-    setTimeout(() => toast(`${since} stamps since your last backup. ⚙ Settings → Export passport keeps them safe.`, { icon: '💾', ms: 6000 }), 1500);
+    setTimeout(() => toast(`${since} stamps since your last backup. Settings → Export passport keeps them safe.`, { ms: 6000 }), 1500);
   }
   // first-time hint
   if (!S.postcards.length && !S.trip) {
@@ -819,7 +928,7 @@ function boot() {
         h('h2', 'Welcome aboard'),
         h('p', 'Travel the world by tuning into real live radio. Fly to a country, turn the dial through the static, and when a broadcast catches your ear, stay a while. Once the signal locks, stamp it into your passport.'),
         h('p.dim', 'No timers, no way to lose. Collect postcards, complete album pages, earn miles for upgrades and new regions.'),
-        h('div.row.end', h('button.btn.big', { on: { click: () => { audio.unlock(); m.close(); startTrip(); } } }, '🧳 Start my first trip')),
+        h('div.row.end', h('button.btn.big', { on: { click: () => { audio.unlock(); m.close(); startTrip(); } } }, 'Start my first trip')),
       ], { cls: 'small welcome' });
     }, 300);
   }

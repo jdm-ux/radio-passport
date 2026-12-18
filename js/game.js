@@ -18,7 +18,7 @@
       upgrades: { tickets: 0, dial: 0, scanner: 0, ferry: 0, charm: 0 },
       regions: Object.keys(REGIONS).filter((r) => REGIONS[r].start),
       cosmetics: { cover: "navy", ink: "red", ownedCovers: ["navy"], ownedInks: ["red"] },
-      settings: { volume: 0.7, muted: false, explorer: false, units: "F", installHintDismissed: false },
+      settings: { volume: 0.7, muted: false, explorer: false, units: "F", installHintDismissed: false, theme: "auto" },
       dailyVisits: [],
       // dates (YYYY-MM-DD) on which the featured country was stamped
       trip: null,
@@ -399,7 +399,6 @@
     96: ["thunderstorm & hail", "storm"],
     99: ["thunderstorm & hail", "storm"]
   };
-  var WEATHER_ICON = { clear: "\u2600\uFE0F", clearNight: "\u{1F319}", cloud: "\u2601\uFE0F", fog: "\u{1F32B}\uFE0F", rain: "\u{1F327}\uFE0F", snow: "\u2744\uFE0F", storm: "\u26C8\uFE0F" };
   function getWeather(lat, lng) {
     if (!isFinite(lat) || !isFinite(lng)) return Promise.resolve(null);
     const key = `wx:${lat.toFixed(1)},${lng.toFixed(1)}`;
@@ -995,13 +994,40 @@
     };
     return img;
   }
+  var ICONS = {
+    heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+    note: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+    prev: '<path d="M11 6l-6 6 6 6M19 6l-6 6 6 6"/>',
+    next: '<path d="M13 6l6 6-6 6M5 6l6 6-6 6"/>',
+    radio: '<rect x="3" y="8" width="18" height="12"/><path d="M7 8l10-5"/><circle cx="15.5" cy="14" r="2.5"/><path d="M6 12h4M6 16h4"/>',
+    map: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/>',
+    passport: '<rect x="5" y="3" width="14" height="18"/><circle cx="12" cy="10" r="3"/><path d="M9 16h6"/>',
+    shop: '<path d="M5 8h14l-1 13H6z"/><path d="M9 8a3 3 0 0 1 6 0"/>',
+    gear: '<path d="M10.3 3h3.4l.5 2.6 1.8.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.8 2.6.5v3.4l-2.6.5-.8 1.8 1.5 2.2-2.4 2.4-2.2-1.5-1.8.8-.5 2.6h-3.4l-.5-2.6-1.8-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.8L2 13.7v-3.4l2.6-.5.8-1.8-1.5-2.2 2.4-2.4 2.2 1.5 1.8-.8z"/><circle cx="12" cy="12" r="3"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M5 19l1.4-1.4M17.6 6.4L19 5"/>',
+    moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+    search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    minus: '<path d="M5 12h14"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>',
+    plane: '<path d="M10.5 3.5l1.5-1.5 1.5 1.5V9l7 4v2l-7-2v5l2 1.5V21l-3.5-1-3.5 1v-1.5l2-1.5v-5l-7 2v-2l7-4z"/>',
+    speaker: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
+    mute: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/>',
+    stop: '<rect x="6" y="6" width="12" height="12"/>',
+    home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>'
+  };
+  function icon(name) {
+    const t = document.createElement("template");
+    t.innerHTML = `<svg class="ic ic-${name}" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+    return t.content.firstChild;
+  }
   var toastWrap;
-  function toast(msg, { icon = "", ms = 3200, kind = "" } = {}) {
+  function toast(msg, { ms = 3200, kind = "" } = {}) {
     if (!toastWrap) {
       toastWrap = h("div.toasts");
       document.body.appendChild(toastWrap);
     }
-    const t = h("div.toast" + (kind ? "." + kind : ""), icon ? h("span.toast-icon", icon) : null, h("span", msg));
+    const t = h("div.toast" + (kind ? "." + kind : ""), h("span", msg));
     toastWrap.appendChild(t);
     setTimeout(() => t.classList.add("out"), ms);
     setTimeout(() => t.remove(), ms + 500);
@@ -1027,7 +1053,7 @@
         if (e.target === back && back._down) close();
         back._down = false;
       });
-      box.prepend(h("button.modal-x", { title: "Close", "aria-label": "Close", on: { click: close } }, "\xD7"));
+      box.prepend(h("button.modal-x", { title: "Close", "aria-label": "Close", on: { click: close } }, "\u2715"));
     }
     document.body.appendChild(back);
     stack.push(close);
@@ -1076,6 +1102,7 @@
     for (const k in attrs) e.setAttribute(k, attrs[k]);
     return e;
   };
+  var MIN_W = 16;
   var px = (lng) => (lng + 180) / 360 * MAP_W;
   var py = (lat) => (LAT_TOP - lat) / (LAT_TOP - LAT_BOT) * MAP_H;
   var byCC = Object.fromEntries(COUNTRIES.map((c) => [c.cc, c]));
@@ -1110,13 +1137,7 @@
       this.opts = { regions: [], visited: {}, featured: null, holidays: {}, night: false, current: null, mode: "fly", guessed: [] };
       this.vb = { x: 0, y: 0, w: MAP_W, h: MAP_H };
       this.svg = s("svg", { class: "worldmap", viewBox: `0 0 ${MAP_W} ${MAP_H}`, preserveAspectRatio: "xMidYMid meet" });
-      const defs = s("defs");
-      defs.innerHTML = `
-      <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-        <line x1="0" y1="0" x2="0" y2="6" stroke="rgba(90,65,40,.25)" stroke-width="2"/></pattern>
-      <radialGradient id="sea" cx="50%" cy="45%" r="75%"><stop offset="0" stop-color="#cfe0da"/><stop offset="1" stop-color="#a9c4bf"/></radialGradient>`;
-      this.svg.append(defs);
-      this.svg.append(s("rect", { x: -2e3, y: -2e3, width: MAP_W + 4e3, height: MAP_H + 4e3, fill: "url(#sea)", class: "sea" }));
+      this.svg.append(s("rect", { x: -4e3, y: -4e3, width: MAP_W + 8e3, height: MAP_H + 8e3, class: "sea" }));
       const grat = s("g", { class: "graticule" });
       for (let lng = -150; lng <= 150; lng += 30) grat.append(s("line", { x1: px(lng), y1: 0, x2: px(lng), y2: MAP_H }));
       for (let lat = -30; lat <= 60; lat += 30) grat.append(s("line", { x1: 0, y1: py(lat), x2: MAP_W, y2: py(lat) }));
@@ -1124,6 +1145,7 @@
       this.gNight = s("path", { class: "night", id: "rp-night" });
       this.gDots = s("g", { class: "dots" });
       this.gMarks = s("g", { class: "marks", id: "rp-marks" });
+      this.gLabels = s("g", { class: "labels" });
       this.gFlight = s("g", { class: "flight" });
       this.svg.append(grat, this.gCountries, this.gNight, this.gDots, this.gMarks);
       this.els = {};
@@ -1136,23 +1158,36 @@
         }
         if (small) {
           const dot = s("circle", { cx: c.x, cy: c.y, r: 2.2, "data-cc": c.cc, class: "country dot" });
-          this.gDots.append(dot);
+          const hit = s("circle", { cx: c.x, cy: c.y, r: 6, "data-cc": c.cc, class: "dot-hit" });
+          this.gDots.append(dot, hit);
           (this.els[c.cc] = this.els[c.cc] || []).push(dot);
         }
       }
       this.allDots = [...this.gDots.children];
+      this.paths = Object.fromEntries(Object.entries(this.els).map(([cc, l]) => [cc, l[0]]));
       for (const off of [-MAP_W, MAP_W]) {
         const g = s("g", { class: "world-copy", transform: `translate(${off},0)` });
         const cs = this.gCountries.cloneNode(true), ds = this.gDots.cloneNode(true);
-        for (const e of [...cs.children, ...ds.children]) this.els[e.dataset.cc].push(e);
+        for (const e of [...cs.children, ...ds.children]) if (!e.classList.contains("dot-hit")) this.els[e.dataset.cc].push(e);
         this.allDots.push(...ds.children);
         g.append(grat.cloneNode(true), cs, s("use", { href: "#rp-night" }), ds, s("use", { href: "#rp-marks" }));
         this.svg.append(g);
       }
-      this.svg.append(this.gFlight);
+      this.svg.append(this.gLabels, this.gFlight);
       this.tip = h("div.map-tip");
       root.append(this.svg, this.tip);
       this._bindPanZoom();
+      let first = true;
+      new ResizeObserver(() => {
+        const r = this.svg.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        const cx = this.vb.x + this.vb.w / 2, cy = this.vb.y + this.vb.h / 2;
+        this._setVB(cx - this.vb.w / 2, cy - this.vb.w * this._aspect() / 2, this.vb.w);
+        if (first && this._pendingRegion !== void 0) {
+          first = false;
+          this.zoomToRegion(this._pendingRegion);
+        }
+      }).observe(this.svg);
       this._bindHover(onHover);
     }
     update(o) {
@@ -1170,6 +1205,7 @@
           e.classList.toggle("current", current === c.cc && mode !== "guess");
           e.classList.toggle("is-night", night && mode !== "guess" && isNightAt(c.lat, c.lng, now));
           e.classList.toggle("wrong", mode === "guess" && this.opts.guessed.includes(c.cc));
+          e.classList.toggle("picked", this.opts.picked === c.cc);
         }
       }
       this.gNight.setAttribute("d", night && mode !== "guess" ? nightPath(now) : "");
@@ -1182,18 +1218,22 @@
           t.textContent = txt;
           this.gMarks.append(t);
         };
-        for (const cc of Object.keys(holidays)) if (cc !== featured) mark(cc, "\u{1F389}", "m-holiday");
+        for (const cc of Object.keys(holidays)) if (cc !== featured) mark(cc, "\u25C6", "m-holiday");
         if (featured) mark(featured, "\u2605", "m-featured");
         if (current) {
           const c = byCC[current];
           if (c) {
             const pin = s("g", { class: "pin", transform: `translate(${c.x},${c.y})` });
-            pin.innerHTML = '<path d="M0,0 C-4,-6 -6,-9 -6,-12 A6,6 0 1 1 6,-12 C6,-9 4,-6 0,0Z"/><circle cy="-12" r="2.2" fill="#f6ecd7"/>';
+            pin.innerHTML = '<circle class="pin-ring" r="9"/><circle class="pin-dot" r="3.5"/>';
             this.gMarks.append(pin);
           }
         }
       }
       this._scaleMarks();
+    }
+    /** Highlight one country (the one whose card is open). */
+    pick(cc) {
+      this.update({ picked: cc || null });
     }
     /** Animated dashed flight path between two countries; resolves when done. */
     flight(fromCC, toCC) {
@@ -1206,8 +1246,7 @@
         const mx = (ax + b.x) / 2, my = Math.min(ay, b.y) - Math.max(25, Math.hypot(b.x - ax, b.y - ay) * 0.3);
         const d = `M${ax},${ay} Q${mx},${my} ${b.x},${b.y}`;
         const path = s("path", { d, class: "flight-path" });
-        const plane = s("text", { class: "plane" });
-        plane.textContent = "\u2708";
+        const plane = s("path", { class: "plane", d: "M-9,-1.5 L3,-1.5 L-2,-8 L1,-8 L8,-1.5 L11,-1.5 Q13,0 11,1.5 L8,1.5 L1,8 L-2,8 L3,1.5 L-9,1.5 L-11,4 L-13,4 L-11,0 L-13,-4 L-11,-4Z" });
         this.gFlight.innerHTML = "";
         this.gFlight.append(path, plane);
         const len = path.getTotalLength();
@@ -1216,8 +1255,8 @@
         let wait = 0;
         if (!inView(ax, ay) || !inView(b.x, b.y)) {
           const x0 = Math.min(ax, b.x) - pad, x1 = Math.max(ax, b.x) + pad, y0 = Math.min(ay, b.y, my) - pad, y1 = Math.max(ay, b.y) + pad;
-          const w = Math.max(v.w, x1 - x0, (y1 - y0) * MAP_W / MAP_H);
-          this._animateTo((x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w * MAP_H / MAP_W / 2, w, true);
+          const a2 = this._aspect(), w = Math.max(v.w, x1 - x0, (y1 - y0) / a2);
+          this._animateTo((x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w * a2 / 2, w, true);
           wait = 650;
         }
         let t0, dur = 1500, sc;
@@ -1225,8 +1264,7 @@
           const k = Math.min(1, (performance.now() - t0) / dur), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
           const p = path.getPointAtLength(len * e), p2 = path.getPointAtLength(Math.min(len, len * e + 1));
           const ang = Math.atan2(p2.y - p.y, p2.x - p.x) * 180 / Math.PI;
-          plane.setAttribute("transform", `translate(${p.x},${p.y}) rotate(${ang}) scale(${Math.max(0.35, sc)})`);
-          path.style.strokeWidth = Math.max(0.6, 1.6 * sc);
+          plane.setAttribute("transform", `translate(${p.x},${p.y}) rotate(${ang}) scale(${sc})`);
           path.style.strokeDasharray = `${len * e} ${len}`;
           if (k < 1) requestAnimationFrame(step);
           else setTimeout(() => {
@@ -1236,29 +1274,78 @@
         };
         setTimeout(() => {
           t0 = performance.now();
-          sc = this.vb.w / MAP_W;
+          sc = this._upp();
           step();
         }, wait);
       });
     }
     // ── pan & zoom ─────────────────────────────────────────────
+    _aspect() {
+      const r = this.svg.getBoundingClientRect();
+      return r.width && r.height ? r.height / r.width : MAP_H / MAP_W;
+    }
     _setVB(x, y, w, noWrap = false) {
-      w = Math.max(70, Math.min(MAP_W, w));
-      const hh = w * MAP_H / MAP_W;
+      w = Math.max(MIN_W, Math.min(MAP_W, w));
+      const hh = w * this._aspect();
       if (!noWrap) x = (x % MAP_W + MAP_W * 1.5) % MAP_W - MAP_W / 2;
-      y = Math.max(-hh * 0.1, Math.min(MAP_H - hh * 0.9, y));
+      y = hh >= MAP_H ? (MAP_H - hh) / 2 : Math.max(-hh * 0.08, Math.min(MAP_H - hh * 0.92, y));
       this.vb = { x, y, w, h: hh };
       this.svg.setAttribute("viewBox", `${x} ${y} ${w} ${hh}`);
       this._scaleMarks();
     }
+    /** Map units per screen pixel. */
+    _upp() {
+      const r = this.svg.getBoundingClientRect();
+      return r.width ? this.vb.w / r.width : this.vb.w / 800;
+    }
     _scaleMarks() {
-      const k = this.vb.w / MAP_W;
-      this.svg.style.setProperty("--k", k);
-      for (const d of this.allDots) d.setAttribute("r", Math.max(0.9, 3.2 * k));
-      for (const t of this.gMarks.querySelectorAll("text")) t.setAttribute("font-size", Math.max(5, 16 * k));
+      const u = this._upp();
+      this.svg.style.setProperty("--k", this.vb.w / MAP_W);
+      for (const d of this.allDots) d.setAttribute("r", (d.classList.contains("dot-hit") ? 9 : 3.2) * u);
+      for (const t of this.gMarks.querySelectorAll("text")) {
+        t.setAttribute("font-size", 14 * u);
+        t.setAttribute("stroke-width", 2.5 * u);
+      }
       for (const p of this.gMarks.querySelectorAll(".pin")) {
         const tr = p.getAttribute("transform").replace(/ scale\(.*\)/, "");
-        p.setAttribute("transform", `${tr} scale(${Math.max(0.3, 1.3 * k)})`);
+        p.setAttribute("transform", `${tr} scale(${u})`);
+      }
+      cancelAnimationFrame(this._lblRaf);
+      this._lblRaf = requestAnimationFrame(() => this._labels());
+    }
+    /** Country names, placed when they fit, biggest first, never overlapping. Off in guess mode. */
+    _labels() {
+      const g = this.gLabels;
+      g.innerHTML = "";
+      if (this.opts.mode === "guess") return;
+      const u = this._upp(), v = this.vb;
+      if (!this._bb) {
+        this._bb = {};
+        for (const c of COUNTRIES) {
+          const p = this.paths[c.cc];
+          this._bb[c.cc] = c.d && p && p.getBBox ? p.getBBox() : null;
+        }
+      }
+      const fs = 11 * u, cw = 6.1 * u;
+      const placed = [];
+      const order = COUNTRIES.slice().sort((a, b) => (b.area || 0) - (a.area || 0));
+      let n = 0;
+      for (const c of order) {
+        const bb = this._bb[c.cc];
+        const tiny = !bb || c.area < 2600;
+        const name = (c.name.length > 22 ? c.name.replace(/ and /, " & ").split(",")[0] : c.name).toUpperCase();
+        const lw = name.length * cw;
+        if (!tiny && bb.width < lw * 0.85 && bb.height < fs * 3.2) continue;
+        if (tiny && v.w > 260) continue;
+        const x = c.x + Math.round((v.x + v.w / 2 - c.x) / MAP_W) * MAP_W, y = tiny ? c.y + 9 * u + fs * 0.5 : c.y;
+        if (x - lw / 2 < v.x + 4 * u || x + lw / 2 > v.x + v.w - 4 * u || y < v.y + fs || y > v.y + v.h - fs) continue;
+        const box = [x - lw / 2 - 2 * u, y - fs * 0.6, x + lw / 2 + 2 * u, y + fs * 0.6];
+        if (placed.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+        placed.push(box);
+        const t = s("text", { x, y, class: "clabel" + (tiny ? " tiny" : "") + (this.opts.regions.includes(c.region) ? "" : " off"), "font-size": fs, "stroke-width": 3 * u });
+        t.textContent = name;
+        g.append(t);
+        if (++n > 90) break;
       }
     }
     _svgPoint(cx, cy) {
@@ -1274,14 +1361,16 @@
         cy = r.top + r.height / 2;
       }
       const p = this._svgPoint(cx, cy);
-      const nw = Math.max(70, Math.min(MAP_W, this.vb.w * f));
+      const nw = Math.max(MIN_W, Math.min(MAP_W, this.vb.w * f));
       const k = nw / this.vb.w;
       this._setVB(p.x - (p.x - this.vb.x) * k, p.y - (p.y - this.vb.y) * k, nw);
     }
     zoomToRegion(region) {
-      if (!region) return this._animateTo(0, 0, MAP_W);
+      this._pendingRegion = region;
+      const a = this._aspect();
+      if (!region) return this._animateTo(0, 0, Math.min(MAP_W, Math.max(MAP_W * 0.62, MAP_H * 1.06 / a)));
       const list = COUNTRIES.filter((c) => c.region === region && c.area > 3e3);
-      const xs = list.map((c) => c.x).sort((a, b) => a - b), ys = list.map((c) => c.y).sort((a, b) => a - b);
+      const xs = list.map((c) => c.x).sort((a2, b) => a2 - b), ys = list.map((c) => c.y).sort((a2, b) => a2 - b);
       const q = (arr, t) => arr[Math.floor((arr.length - 1) * t)];
       let x0 = q(xs, 0.04), x1 = q(xs, 0.96), y0 = q(ys, 0.04), y1 = q(ys, 0.96);
       const pad = 30;
@@ -1289,13 +1378,17 @@
       x1 += pad;
       y0 -= pad;
       y1 += pad;
-      let w = Math.max(x1 - x0, (y1 - y0) * MAP_W / MAP_H);
-      this._animateTo((x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w * MAP_H / MAP_W / 2, w);
+      let w = Math.max(x1 - x0, (y1 - y0) / a);
+      this._animateTo((x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w * a / 2, w);
     }
-    focusCountry(cc, w = 260) {
+    focusCountry(cc, w) {
       const c = byCC[cc];
       if (!c) return;
-      this._animateTo(c.x - w / 2, c.y - w * MAP_H / MAP_W / 2, w);
+      if (!w) {
+        const p = this.paths[cc], bb = c.d && p ? p.getBBox() : null;
+        w = !bb || c.area < 2600 ? 30 : Math.max(60, Math.min(420, Math.max(bb.width, bb.height / this._aspect()) * 3));
+      }
+      this._animateTo(c.x - w / 2, c.y - w * this._aspect() / 2, w);
     }
     _animateTo(x, y, w, noWrap = false) {
       const a = { ...this.vb }, t0 = performance.now(), dur = 600;
@@ -1628,7 +1721,7 @@
      * @param o { stations, freqs, lock: {uuid:sec}, dead: {uuid:true}, stamped: Set(uuid), collected: Set(uuid),
      *            scanner, explorer, onStamp(station), onTuned(station|null), onChange() }
      */
-    constructor(root, o) {
+    constructor(o) {
       this.o = o;
       this.active = true;
       this.f = o.startFreq || F_MIN + 0.3;
@@ -1637,7 +1730,7 @@
       this.settle = null;
       this._lastT = performance.now();
       this._lastMedia = 0;
-      this._build(root);
+      this._build();
       this._unsub = audio.on((ev) => this._onAudio(ev));
       this._loop = setInterval(() => this._tick(), 200);
       this._raf = 0;
@@ -1650,7 +1743,7 @@
       cancelAnimationFrame(this._anim);
       this._unsub();
       window.removeEventListener("keydown", this._key);
-      this.root.remove();
+      for (const el of [this.band, this.display, this.deck, this.presets]) el.remove();
     }
     /** Hidden (map screen) tuners keep any live stream playing but drop the static. */
     setActive(on) {
@@ -1680,69 +1773,75 @@
       return audio.station && !this.o.stations.includes(audio.station) && audio.status !== "idle";
     }
     // ── DOM ────────────────────────────────────────────────────
-    _build(root) {
+    // The tuner hands out four parts that the page places itself: the band (the long frequency scale),
+    // the display, the deck (knob, stamp and buttons) and the presets (this country's dial slots).
+    _build() {
       const o = this.o;
       this.needle = h("div.needle");
-      this.scale = h("div.scale", { tabindex: 0, "aria-label": "Frequency dial" });
+      this.scale = h("div.scale", { tabindex: 0, "aria-label": "Frequency band: drag to tune" });
       for (let f = 88; f <= 108; f += 0.5) {
         const major = f % 2 === 0;
-        this.scale.append(h("div.tick" + (major ? ".major" : ""), { style: { left: this._pct(f) + "%" } }, major ? h("span", String(f)) : null));
+        this.scale.append(h("div.tick" + (major ? ".major" : ""), { style: { "--p": this._pct(f) + "%" } }, major ? h("span", String(f)) : null));
       }
       this.markers = o.stations.map((st, i) => {
-        const m = h(
-          "div.marker",
-          { style: { left: this._pct(o.freqs[i]) + "%" }, title: "" },
-          h("div.marker-notch"),
-          h("div.marker-tags")
-        );
+        const m = h("div.marker", { style: { "--p": this._pct(o.freqs[i]) + "%" } }, h("div.marker-notch"), h("div.marker-tags"));
         this.scale.append(m);
         return m;
       });
-      this.scale.append(this.needle, h("div.mhz", "MHz"));
-      this.lamp = h("div.lamp");
-      this.freqLabel = h("div.freq");
+      this.scale.append(this.needle);
+      this.band = h("div.band", this.scale);
+      this.lamp = h("span.lamp");
+      this.lampText = h("span.lamp-text");
+      this.freqLabel = h("span.freq-num");
       this.dispName = h("div.disp-name");
       this.dispMeta = h("div.disp-meta");
       this.dispTags = h("div.disp-tags");
       this.dispNote = h("div.disp-note");
       this.retry = h("button.linkish", { on: { click: () => this._retry() } }, "try again");
       this.foundLabel = h("span.found-count");
-      this.display = h("div.display", h("div.disp-top", this.lamp, this.foundLabel, this.freqLabel), this.dispName, this.dispMeta, this.dispTags, this.dispNote);
-      this.gaugeNeedle = h("div.gauge-needle");
-      const gauge = h("div.gauge", h("div.gauge-face", h("div.gauge-arc"), h("span.g-lo", "S"), h("span.g-hi", "9+"), this.gaugeNeedle, h("div.gauge-hub")), h("div.gauge-label", "SIGNAL"));
-      this.lockFill = h("div.lock-fill");
-      this.lockText = h("div.lock-text", "SIGNAL LOCK");
-      const lock = h("div.lock", h("div.lock-bar", this.lockFill), this.lockText);
+      this.sigSegs = Array.from({ length: 14 }, () => h("i"));
+      this.lockSegs = Array.from({ length: 15 }, () => h("i"));
+      this.lockText = h("span.lock-text");
+      this.lockSec = h("span");
+      this.display = h(
+        "div.display",
+        h("div.disp-top", h("span.onair", this.lamp, this.lampText), this.foundLabel),
+        h("div.freq", this.freqLabel, h("span.freq-unit", "MHz")),
+        this.dispName,
+        this.dispMeta,
+        this.dispTags,
+        this.dispNote,
+        h(
+          "div.meters",
+          h("div.meter", h("div.meter-head", h("span", "Signal")), h("div.segs.sig", this.sigSegs)),
+          h("div.meter", h("div.meter-head", this.lockText, this.lockSec), h("div.segs.lock", this.lockSegs))
+        )
+      );
       this.knob = h("div.knob", { tabindex: 0, "aria-label": "Tuning knob: drag or scroll" }, h("div.knob-grip"), h("div.knob-dot"));
-      this.favBtn = h("button.btn.ghost.seek.fav-btn", { title: "Favorite this station", on: { click: () => {
+      this.favBtn = h("button.btn.icon.fav-btn", { title: "Favorite this station", "aria-label": "Favorite this station", on: { click: () => {
         const st = this.target;
         if (st) {
           this.o.onFav(st);
           this._render();
         }
-      } } }, "\u2661");
-      this.songBtn = h("button.btn.ghost.seek", { title: "What's this song? Log the moment", on: { click: () => {
+      } } }, icon("heart"));
+      this.songBtn = h("button.btn.icon", { title: "What's this song? Log the moment", "aria-label": "What's this song?", on: { click: () => {
         const st = this.target;
         if (st) this.o.onSong(st);
-      } } }, "\u{1F3B5}");
-      this.stampBtn = h("button.btn.stamp-btn", { disabled: true, on: { click: () => this._stamp() } }, "\u{1F583} Stamp it");
-      this.seekBtns = [];
-      const seekL = h("button.btn.ghost.seek", { title: "Previous found station ( [ )", on: { click: () => this.seek(-1) } }, "\u25C0\u25C0");
-      const seekR = h("button.btn.ghost.seek", { title: "Next found station ( ] )", on: { click: () => this.seek(1) } }, "\u25B6\u25B6");
+      } } }, icon("note"));
+      this.stampBtn = h("button.btn.stamp-btn", { disabled: true, on: { click: () => this._stamp() } }, h("span.stamp-label", "Stamp"), this.stampSub = h("span.stamp-sub"));
+      const seekL = h("button.btn.icon.seek", { title: "Previous found station ( [ )", "aria-label": "Previous found station", on: { click: () => this.seek(-1) } }, icon("prev"));
+      const seekR = h("button.btn.icon.seek", { title: "Next found station ( ] )", "aria-label": "Next found station", on: { click: () => this.seek(1) } }, icon("next"));
       this.seekBtns = [seekL, seekR];
-      this.root = h(
-        "div.radio",
-        h("div.radio-top", h("div.dial-window", this.scale), h("div.speaker")),
-        h(
-          "div.radio-face",
-          h("div.face-left", this.display),
-          h("div.face-mid", gauge, lock),
-          h("div.face-right", this.knob, h("div.knob-label", "TUNING"))
-        ),
-        h("div.radio-controls", seekL, this.favBtn, this.stampBtn, this.songBtn, seekR),
-        h("div.radio-hint", "Stations are hidden: turn the knob slowly (drag, scroll or \u2190 \u2192) and listen. The static thins and a whistle rises as you get close. Fine-tune until the needle swings right to lock the signal. \u25C0\u25C0 \u25B6\u25B6 hop between stations you've found.")
+      this.deck = h(
+        "div.deck",
+        h("div.knob-wrap", this.knob, h("div.knob-label", "Tuning")),
+        this.stampBtn,
+        h("div.deck-btns", seekL, this.favBtn, this.songBtn, seekR),
+        h("p.deck-hint", "Stations are hidden. Turn slowly and listen: the static thins and a whistle rises as you get close. Hold the needle on a station until the lock fills, then stamp it.")
       );
-      root.append(this.root);
+      this.presetEls = o.stations.map((st, i) => h("button.preset", { on: { click: () => this.seekTo(i) } }));
+      this.presets = h("div.presets", h("div.presets-head", h("span", "On this dial"), this.presetCount = h("span")), h("div.preset-list", this.presetEls));
       this._bindInput();
     }
     _pct(f) {
@@ -1788,23 +1887,37 @@
       };
       this.knob.addEventListener("wheel", wheel, { passive: false });
       this.scale.addEventListener("wheel", wheel, { passive: false });
-      let sdrag = false;
-      const toF = (e) => {
+      let sdrag = null;
+      const geo = () => {
         const r = this.scale.getBoundingClientRect();
-        return F_MIN + (e.clientX - r.left) / r.width * (F_MAX - F_MIN);
+        const v = r.height > r.width;
+        return { v, len: v ? r.height : r.width, a: v ? r.top : r.left };
+      };
+      const pos = (e) => {
+        const g = geo();
+        return (g.v ? e.clientY : e.clientX) - g.a;
+      };
+      const toF = (e) => {
+        const g = geo();
+        return F_MIN + pos(e) / g.len * (F_MAX - F_MIN);
       };
       this.scale.addEventListener("pointerdown", (e) => {
         unblock();
-        sdrag = true;
         this.scale.setPointerCapture(e.pointerId);
-        this.setFreq(toF(e));
+        sdrag = { touch: e.pointerType !== "mouse", p: pos(e), f: this.f };
+        if (!sdrag.touch) this.setFreq(toF(e));
       });
       this.scale.addEventListener("pointermove", (e) => {
-        if (sdrag) this.setFreq(toF(e));
+        if (!sdrag) return;
+        if (!sdrag.touch) return this.setFreq(toF(e));
+        const g = geo();
+        this.setFreq(sdrag.f + (pos(e) - sdrag.p) / g.len * (F_MAX - F_MIN) * (CONFIG.TOUCH_BAND_SPEED || 0.45));
       });
-      this.scale.addEventListener("pointerup", () => {
-        sdrag = false;
-      });
+      const sEnd = () => {
+        sdrag = null;
+      };
+      this.scale.addEventListener("pointerup", sEnd);
+      this.scale.addEventListener("pointercancel", sEnd);
       this._key = (e) => {
         if (!this.active || e.target.closest && e.target.closest("input, textarea") || document.querySelector(".modal-back")) return;
         if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -1838,7 +1951,17 @@
       }
       let next = dir > 0 ? fs.find((x) => x.f > this.f + 0.05) : [...fs].reverse().find((x) => x.f < this.f - 0.05);
       if (!next) next = dir > 0 ? fs[0] : fs[fs.length - 1];
-      const from = this.f, to = next.f, t0 = performance.now(), dur = 300 + Math.abs(to - from) * 55;
+      this._glide(next.f);
+    }
+    /** Glide to one of this dial's stations (only ones you've already found). */
+    seekTo(i) {
+      const st = this.o.stations[i];
+      if (!st || !this._isFound(st)) return;
+      audio.unlock();
+      this._glide(this.o.freqs[i]);
+    }
+    _glide(to) {
+      const from = this.f, t0 = performance.now(), dur = 300 + Math.abs(to - from) * 55;
       cancelAnimationFrame(this._anim);
       const step = () => {
         const k = Math.min(1, (performance.now() - t0) / dur), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
@@ -1936,7 +2059,6 @@
       const st = this.target;
       if (!st) return;
       delete this.o.dead[st.uuid];
-      this.markers[this.o.stations.indexOf(st)].classList.remove("dead");
       this._open(st);
       this._render();
     }
@@ -1983,9 +2105,9 @@
     // ── render ─────────────────────────────────────────────────
     _render() {
       const o = this.o, st = this.target, i = st ? o.stations.indexOf(st) : -1;
-      this.needle.style.left = this._pct(this.f) + "%";
+      this.needle.style.setProperty("--p", this._pct(this.f) + "%");
       this.knob.style.setProperty("--rot", (this.f - F_MIN) * 120 + "deg");
-      this.freqLabel.textContent = this.f.toFixed(1) + " MHz";
+      this.freqLabel.textContent = this.f.toFixed(1);
       this.markers.forEach((m, j) => {
         const s2 = o.stations[j];
         m.classList.toggle("dead", !!o.dead[s2.uuid]);
@@ -1996,66 +2118,86 @@
         m.classList.toggle("ghost", !found && o.scanner);
         const tags = m.querySelector(".marker-tags");
         const g = canonGenres(s2.tags);
-        const txt = o.scanner || found && o.stamped.has(s2.uuid) ? g.length ? g.slice(0, 2).map((x) => GENRE_LABEL[x]).join(" \xB7 ") : s2.tags[0] || "\u2014" : "";
+        const txt = o.scanner || found ? g.length ? GENRE_LABEL[g[0]] : s2.tags[0] || "" : "";
         if (tags.textContent !== txt) tags.textContent = txt;
       });
       const status = st && this.tuned === st ? audio.status : st && o.dead[st.uuid] ? "dead" : st ? "connecting" : "static";
       this.lamp.className = "lamp " + status;
-      const name = st ? o.explorer ? `Mystery station \u2116${i + 1}` : st.name : "";
+      this.lampText.textContent = { live: "Live", buffering: "Buffering", connecting: "Tuning", dead: "Off air", lost: "Lost", blocked: "Paused", static: "Static" }[status] || "Static";
+      const name = st ? o.explorer ? `Mystery station ${i + 1}` : st.name : "";
       const meta = st ? [o.explorer ? null : st.state, o.explorer ? null : st.languages.map(cap).join(", "), st.codec && `${st.codec}${st.bitrate ? " " + st.bitrate + "k" : ""}`].filter(Boolean).join(" \xB7 ") : "";
       let note = "";
       this.display.className = "display " + status;
       if (!st) {
-        this.dispName.textContent = "\xB7 \xB7 \xB7 static \xB7 \xB7 \xB7";
-        this.dispMeta.textContent = this._flash || (this.hint > 0.6 ? "Something is very close\u2026 turn slowly" : this.hint > 0.25 ? "A faint carrier wave\u2026 warmer" : "Turn the dial to search the band");
+        this.dispName.textContent = "Static";
+        this.dispMeta.textContent = this._flash || (this.hint > 0.6 ? "Something is very close. Turn slowly." : this.hint > 0.25 ? "A faint carrier wave. Warmer." : "Turn the dial to search the band");
       } else if (status === "dead" || status === "lost") {
         this.dispName.textContent = status === "lost" ? "Signal lost" : "Dead signal";
         this.dispMeta.textContent = name;
         note = "Nothing reaches us on this frequency right now. No harm done.";
       } else if (status === "connecting") {
         this.dispName.textContent = name;
-        this.dispMeta.textContent = this._retrying === st ? "Faint signal\u2026 trying again" : "Tuning in\u2026";
+        this.dispMeta.textContent = this._retrying === st ? "Faint signal, trying again\u2026" : "Tuning in\u2026";
       } else if (status === "blocked") {
         this.dispName.textContent = name;
-        this.dispMeta.textContent = "Tap the knob to let your browser play it";
+        this.dispMeta.textContent = "Tap the band or knob to let your browser play it";
       } else {
         this.dispName.textContent = name;
         this.dispMeta.textContent = meta + (status === "buffering" ? " \xB7 buffering\u2026" : "");
       }
       const showTags = st && (status === "live" || status === "buffering" || o.scanner);
-      const tagHtml = showTags ? st.tags.slice(0, 6).map((t) => `<span>${esc(t)}</span>`).join("") : "";
+      const tagHtml = showTags ? st.tags.slice(0, 4).map((t) => `<span>${esc(t)}</span>`).join("") : "";
       if (this.dispTags._h !== tagHtml) {
         this.dispTags.innerHTML = tagHtml;
         this.dispTags._h = tagHtml;
       }
-      if (st && this._justFound === st && (status === "live" || status === "connecting")) note = note || "\u2726 New signal found!";
-      if (st && this._swapped === st && (status === "live" || status === "connecting" || status === "static")) note = "\u{1F4E1} The last station went off the air. Another drifted onto this frequency\u2026";
+      if (st && this._justFound === st && (status === "live" || status === "connecting")) note = note || "New signal found";
+      if (st && this._swapped === st && (status === "live" || status === "connecting" || status === "static")) note = "The last station went off the air. Another drifted onto this frequency.";
       this.dispNote.textContent = note;
+      if ((status === "dead" || status === "lost") && !this.dispNote.contains(this.retry)) this.dispNote.append(" ", this.retry);
       const nFound = o.stations.filter((s2) => o.found[s2.uuid]).length;
-      this.foundLabel.textContent = `${nFound}/${o.stations.length} found`;
+      this.foundLabel.textContent = `${nFound} / ${o.stations.length} found`;
       this.seekBtns.forEach((b) => {
         b.disabled = nFound === 0 && !CONFIG.SHOW_UNFOUND_STATIONS;
       });
-      if ((status === "dead" || status === "lost") && !this.dispNote.contains(this.retry)) this.dispNote.append(" ", this.retry);
-      const sig = !st ? this.hint * 0.3 : status === "live" ? this.closeness : status === "buffering" ? this.closeness * 0.5 : 0.3 + this.closeness * 0.2;
-      const wobble = (Math.random() - 0.5) * (status === "live" ? 4 : 10);
-      this.gaugeNeedle.style.transform = `rotate(${-50 + sig * 100 + wobble}deg)`;
+      const sig = !st ? this.hint * 0.3 : status === "live" ? this.closeness : status === "buffering" ? this.closeness * 0.5 : 0.15 + this.closeness * 0.2;
+      const lit = Math.round(Math.max(0, Math.min(1, sig + (status === "live" ? (Math.random() - 0.5) * 0.06 : 0))) * this.sigSegs.length);
+      this.sigSegs.forEach((e, j) => e.classList.toggle("on", j < lit));
       const sec = st ? o.lock[st.uuid] || 0 : 0;
       const k = Math.min(1, sec / CONFIG.LOCK_SECONDS);
-      this.lockFill.style.width = k * 100 + "%";
+      const litL = Math.floor(k * this.lockSegs.length + 1e-6);
+      this.lockSegs.forEach((e, j) => {
+        e.classList.toggle("on", j < litL);
+        e.classList.toggle("edge", j === litL && k < 1 && status === "live");
+      });
       const stamped = st && o.stamped.has(st.uuid);
       const owned = st && !stamped && o.collected.has(st.uuid);
-      this.lockText.textContent = !st ? "SIGNAL LOCK" : stamped ? "\u2713 STAMPED" : owned ? "ALREADY IN PASSPORT" : k >= 1 ? "LOCKED" : status === "live" && this.closeness < CONFIG.LOCK_MIN_SIGNAL ? "WEAK SIGNAL \xB7 FINE-TUNE TO LOCK" : `SIGNAL LOCK \xB7 ${Math.ceil(CONFIG.LOCK_SECONDS - sec)}s`;
-      this.root.classList.toggle("locked", k >= 1 && !stamped && !owned);
+      const weak = status === "live" && this.closeness < CONFIG.LOCK_MIN_SIGNAL;
+      this.lockText.textContent = !st ? "Lock" : stamped ? "Stamped" : owned ? "Already in passport" : k >= 1 ? "Locked" : weak ? "Weak: fine-tune" : "Lock";
+      this.lockSec.textContent = st && !stamped && !owned && k < 1 ? `${Math.floor(sec)} / ${CONFIG.LOCK_SECONDS} s` : "";
       const can = st && k >= 1 && !stamped && !owned && !o.dead[st.uuid];
+      this.deck.classList.toggle("locked", !!can);
       this.stampBtn.disabled = !can;
+      this.stampBtn.firstChild.textContent = stamped ? "Stamped" : owned ? "In passport" : "Stamp";
+      this.stampSub.textContent = can || stamped || owned || !st || o.dead[st.uuid] ? "" : `${Math.ceil(CONFIG.LOCK_SECONDS - sec)} s`;
       const playing = st && this.tuned === st && (status === "live" || status === "buffering");
       this.songBtn.disabled = !playing;
       this.favBtn.disabled = !playing || o.explorer;
       const fav = st && o.isFav(st);
-      this.favBtn.textContent = fav ? "\u2665" : "\u2661";
       this.favBtn.classList.toggle("on", !!fav);
-      this.stampBtn.textContent = stamped ? "\u2713 Stamped" : owned ? "In passport" : "\u{1F583} Stamp it";
+      this.presetCount.textContent = `${nFound} / ${o.stations.length}`;
+      o.stations.forEach((s2, j) => {
+        const el = this.presetEls[j], found = this._isFound(s2);
+        const state2 = o.dead[s2.uuid] ? "Off air" : o.stamped.has(s2.uuid) ? "Stamped" : o.collected.has(s2.uuid) ? "In passport" : j === i ? "Tuned" : "";
+        const label = found ? o.explorer ? `Mystery ${j + 1}` : s2.name : "Not found yet";
+        const key = [found, label, state2, j === i].join("|");
+        if (el._k === key) return;
+        el._k = key;
+        el.disabled = !found;
+        el.className = "preset" + (found ? "" : " unfound") + (j === i ? " on" : "") + (o.stamped.has(s2.uuid) ? " stamped" : "") + (o.dead[s2.uuid] ? " dead" : "");
+        el.innerHTML = "";
+        el.append(h("span.p-freq", found ? o.freqs[j].toFixed(1) : "\u2014 \u2014"), h("span.p-name", label), h("span.p-state", state2));
+      });
     }
   };
 
@@ -2473,7 +2615,7 @@
 
   // src/main.js
   var S = getState();
-  var app = { map: null, tuner: null, holidaysToday: {}, replaying: null };
+  var app = { map: null, tuner: null, holidaysToday: {}, replaying: null, tab: "radio" };
   window.radioPassport = app;
   var regionCost = () => REGION_UNLOCK_COSTS[Math.min(REGION_UNLOCK_COSTS.length - 1, S.regions.length - 2)] || 3e3;
   var collectedSet = () => new Set(S.postcards.map((p) => p.uuid));
@@ -2497,59 +2639,134 @@
     save();
     return cc;
   }
+  var darkMQ = matchMedia("(prefers-color-scheme: dark)");
+  var themeNow = () => S.settings.theme === "dark" || S.settings.theme === "light" ? S.settings.theme : darkMQ.matches ? "dark" : "light";
+  function applyTheme() {
+    const t = themeNow();
+    document.documentElement.dataset.theme = t;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = t === "dark" ? "#15120d" : "#1d2b53";
+    if (app.themeBtn) {
+      app.themeBtn.innerHTML = "";
+      app.themeBtn.append(icon(t === "dark" ? "sun" : "moon"));
+      app.themeBtn.title = t === "dark" ? "Light mode" : "Dark mode";
+    }
+  }
+  darkMQ.addEventListener && darkMQ.addEventListener("change", applyTheme);
+  function toggleTheme() {
+    S.settings.theme = themeNow() === "dark" ? "light" : "dark";
+    save();
+    applyTheme();
+  }
+  var phoneMQ = matchMedia("(max-width: 899px)");
+  var isPhone = () => phoneMQ.matches;
   function buildLayout() {
     setTempUnit(S.settings.units);
     const root = $("#app");
     root.innerHTML = "";
     app.milesEl = h("span.miles-val");
     app.ticketsEl = h("div.tickets");
+    app.themeBtn = h("button.btn.icon.ghost", { on: { click: toggleTheme } });
+    app.destHead = h("div.dest-head");
     const header = h(
-      "header.topbar",
-      h("div.brand", h("span.brand-mark", "\u2708"), h("div", h("div.brand-name", "Radio Passport"), h("div.brand-sub", "tune in \xB7 travel \xB7 collect"))),
-      app.ticketsEl,
-      h("button.miles", { title: "Miles: click to spend them in Duty Free", on: { click: () => openShop() } }, h("span.miles-icon", "\u2726"), app.milesEl, h("span.miles-unit", "mi")),
+      "header.top",
+      h("div.brand", h("span.brand-name", "Radio Passport")),
+      app.destHead,
       h(
-        "nav.nav",
-        h("button.btn.ghost", { on: { click: () => openAlbum(app) } }, "\u{1F4D4}", h("span.nav-label", " Passport")),
-        h("button.btn.ghost", { on: { click: openShop } }, "\u{1F6CD}", h("span.nav-label", " Duty Free")),
-        h("button.btn.ghost.icon", { title: "Settings & backup", on: { click: openSettings } }, "\u2699")
+        "nav.menu",
+        h("button.btn.ghost", { on: { click: () => openAlbum(app) } }, "Passport"),
+        h("button.btn.ghost", { on: { click: openShop } }, "Duty Free"),
+        h("button.btn.icon.ghost", { title: "Settings & backup", "aria-label": "Settings & backup", on: { click: openSettings } }, icon("gear")),
+        app.themeBtn
+      ),
+      h(
+        "div.top-right",
+        h("div.tickets-wrap", h("span.label", "Tickets"), app.ticketsEl),
+        h("button.miles", { title: "Miles: spend them in Duty Free", on: { click: () => openShop() } }, app.milesEl, h("span.miles-unit", "mi")),
+        h("button.btn.icon.ghost.phone-only", { title: "Settings & backup", "aria-label": "Settings & backup", on: { click: openSettings } }, icon("gear"))
       )
     );
-    app.mapScreen = h("section.screen.map-screen");
-    app.tunerScreen = h("section.screen.tuner-screen.hidden");
+    app.bandSlot = h("section.c-band");
+    app.lcdSlot = h("div.lcd-slot");
+    app.todaySlot = h("div.today-slot");
+    app.mapPanel = h("section.c-map");
+    app.deckSlot = h("div.deck-slot");
+    app.info = h("div.info");
+    app.presetSlot = h("section.c-presets");
     app.nowBar = buildNowBar();
-    const credits = h(
-      "footer.credits",
-      "Live radio from ",
-      h("a", { href: "https://www.radio-browser.info", target: "_blank" }, "Radio Browser"),
-      " \xB7 places from ",
-      h("a", { href: "https://www.wikipedia.org", target: "_blank" }, "Wikipedia"),
-      " \xB7 art from the ",
-      h("a", { href: "https://www.artic.edu", target: "_blank" }, "Art Institute of Chicago"),
-      " & ",
-      h("a", { href: "https://www.metmuseum.org", target: "_blank" }, "The Met"),
-      " \xB7 weather by ",
-      h("a", { href: "https://open-meteo.com", target: "_blank" }, "Open-Meteo"),
-      " \xB7 geocoding by Open-Meteo \xB7 country facts from ",
-      h("a", { href: "https://github.com/mledoze/countries", target: "_blank" }, "world-countries"),
-      " (the open dataset behind REST Countries)",
-      " \xB7 holidays by ",
-      h("a", { href: "https://date.nager.at", target: "_blank" }, "Nager.Date"),
-      " \xB7 map: Natural Earth"
+    const tab = (id, label, ic, fn) => h("button.tab-btn", { "data-tab": id, on: { click: fn || (() => setTab(id)) } }, icon(ic), h("span", label));
+    app.tabs = h(
+      "nav.tabs",
+      tab("radio", "Radio", "radio"),
+      tab("map", "Map", "map"),
+      tab("passport", "Passport", "passport", () => openAlbum(app)),
+      tab("shop", "Shop", "shop", openShop)
     );
-    root.append(header, h("main", app.mapScreen, app.tunerScreen), credits, app.nowBar);
-    buildMapScreen();
+    root.append(header, h("div.console", app.bandSlot, h("section.c-lcd", app.lcdSlot, app.todaySlot), app.mapPanel, h("aside.c-side", app.deckSlot, app.info), app.presetSlot), app.nowBar, app.tabs);
+    applyTheme();
+    buildMapPanel();
     renderHeader();
+    setTab(S.trip && S.trip.current ? "radio" : "map");
+    if (app.tuner) {
+      app.tuner.destroy();
+      app.tuner = null;
+    }
+    if (S.trip && S.trip.current) buildTuner();
+    else renderIdle();
   }
+  function setTab(t) {
+    app.tab = t;
+    document.body.dataset.tab = t;
+    for (const b of app.tabs.children) b.classList.toggle("on", b.dataset.tab === t);
+    if (app.tuner) app.tuner.setActive(!isPhone() || t === "radio");
+    if (t === "map" && app.map) requestAnimationFrame(() => app.map._scaleMarks());
+  }
+  phoneMQ.addEventListener && phoneMQ.addEventListener("change", () => setTab(app.tab));
   function renderHeader() {
     app.milesEl.textContent = fmt(S.miles);
     app.ticketsEl.innerHTML = "";
     if (S.trip) {
-      for (let i = 0; i < S.trip.ticketsMax; i++) app.ticketsEl.append(h("span.ticket" + (i < S.trip.tickets ? "" : ".used"), { title: i < S.trip.tickets ? "Travel ticket" : "Used" }, "\u{1F3AB}"));
-    } else app.ticketsEl.append(h("span.no-trip", "No trip in progress"));
+      for (let i = 0; i < S.trip.ticketsMax; i++) app.ticketsEl.append(h("i.ticket" + (i < S.trip.tickets ? "" : ".used"), { title: i < S.trip.tickets ? "Travel ticket" : "Used" }));
+    } else app.ticketsEl.append(h("span.no-trip", "No trip"));
     document.documentElement.style.setProperty("--cover", COVERS[S.cosmetics.cover].color);
     document.documentElement.style.setProperty("--cover-accent", COVERS[S.cosmetics.cover].accent);
     document.documentElement.style.setProperty("--ink", INKS[S.cosmetics.ink].color);
+    renderDest();
+  }
+  function renderIdle() {
+    const t = S.trip;
+    const scale = h("div.scale.idle");
+    for (let f = 88; f <= 108; f += 0.5) scale.append(h("div.tick" + (f % 2 === 0 ? ".major" : ""), { style: { "--p": (f - 87.5) / 20.5 * 100 + "%" } }, f % 2 === 0 ? h("span", String(f)) : null));
+    scale.append(h("div.band-msg", "No signal \xB7 choose a destination"));
+    app.bandSlot.replaceChildren(h("div.band", scale));
+    const go = !t ? h("button.btn.primary", { on: { click: () => {
+      audio.unlock();
+      startTrip();
+      setTab("map");
+      toast("Bon voyage! Pick a country on the map.");
+    } } }, "Start a new trip") : t.tickets > 0 ? h("button.btn.primary", { on: { click: () => {
+      setTab("map");
+      toast("Pick a country on the map.");
+    } } }, "Choose a destination") : h("button.btn", { on: { click: endTripPrompt } }, "Head home");
+    app.lcdSlot.replaceChildren(h(
+      "div.display.standby",
+      h("div.disp-top", h("span.onair", h("span.lamp"), h("span.lamp-text", "Standby")), h("span.found-count", t ? `Trip ${t.number}` : "")),
+      h("div.freq", h("span.freq-num", "\u2013 \u2013.\u2013"), h("span.freq-unit", "MHz")),
+      h("div.disp-name", t ? "Ready for take-off" : "Welcome aboard"),
+      h("div.disp-meta", t ? `${t.tickets} ticket${t.tickets === 1 ? "" : "s"} left. Fly somewhere, then tune the band to find live stations.` : `Each trip gives you ${ticketsPerTrip()} tickets. Fly to a country, tune in, and stamp what you hear.`),
+      h("div.standby-go", go)
+    ));
+    app.deckSlot.replaceChildren(h(
+      "div.deck.idle",
+      h("div.knob-wrap", h("div.knob", h("div.knob-grip"), h("div.knob-dot")), h("div.knob-label", "Tuning")),
+      h("button.btn.stamp-btn", { disabled: true }, h("span.stamp-label", "Stamp"), h("span.stamp-sub"))
+    ));
+    app.presetSlot.replaceChildren(h(
+      "div.presets",
+      h("div.presets-head", h("span", "On this dial"), h("span", "")),
+      h("div.preset-list", Array.from({ length: stationsPerDial() }, () => h("button.preset.unfound", { disabled: true }, h("span.p-freq", "\u2014 \u2014"), h("span.p-name", "Empty"), h("span.p-state", ""))))
+    ));
+    renderInfo();
   }
   function buildNowBar() {
     const name = h("div.np-name", "Nothing playing");
@@ -2557,8 +2774,8 @@
     const flagBox = h("div.np-flag");
     const lamp = h("div.lamp");
     const vol = h("input.np-vol", { type: "range", min: 0, max: 1, step: 0.01, value: S.settings.volume, "aria-label": "Volume" });
-    const mute = h("button.btn.ghost.icon", { title: "Mute (M)" }, S.settings.muted ? "\u{1F507}" : "\u{1F50A}");
-    const stop = h("button.btn.ghost.icon.np-stop.hidden", { title: "Stop replay" }, "\u25A0");
+    const mute = h("button.btn.ghost.icon", { title: "Mute (M)", "aria-label": "Mute" }, icon(S.settings.muted ? "mute" : "speaker"));
+    const stop = h("button.btn.ghost.icon.np-stop.hidden", { title: "Stop replay", "aria-label": "Stop replay" }, icon("stop"));
     audio.setVolume(S.settings.volume);
     audio.setMuted(S.settings.muted);
     vol.addEventListener("input", () => {
@@ -2571,7 +2788,7 @@
     const toggleMute = (v = !S.settings.muted) => {
       S.settings.muted = v;
       audio.setMuted(v);
-      mute.textContent = v ? "\u{1F507}" : "\u{1F50A}";
+      mute.replaceChildren(icon(v ? "mute" : "speaker"));
       save();
     };
     mute.addEventListener("click", () => {
@@ -2597,14 +2814,25 @@
         sub.textContent = app.tuner ? "Between stations" : "";
       }
       stop.classList.toggle("hidden", !app.replaying);
+      document.body.classList.toggle("replaying", !!app.replaying);
       if (app.replaying && (ev.status === "dead" || ev.status === "lost")) {
-        toast(`${app.replaying.name} is off the air right now. Try again later.`, { icon: "\u{1F4FB}" });
+        toast(`${app.replaying.name} is off the air right now. Try again later.`);
         setTimeout(() => {
           if (app.replaying) stopReplay();
         }, 1200);
       }
     });
-    return h("div.nowbar", lamp, flagBox, h("div.np-text", name, sub), h("div.np-controls", stop, mute, vol));
+    const sources = h("button.linkish.np-sources", { on: { click: openCredits } }, "Sources");
+    return h("footer.nowbar", lamp, flagBox, h("div.np-text", name, sub), h("div.np-controls", stop, mute, vol, sources));
+  }
+  function openCredits() {
+    const a = (href, t) => h("a", { href, target: "_blank", rel: "noopener" }, t);
+    modal([
+      h("h2", "Sources"),
+      h("p", "Live radio from ", a("https://www.radio-browser.info", "Radio Browser"), ", a community-run directory. Every station is a real live stream."),
+      h("p", "Places from ", a("https://www.wikipedia.org", "Wikipedia"), ". Art from the ", a("https://www.artic.edu", "Art Institute of Chicago"), " and ", a("https://www.metmuseum.org", "The Met"), ". Weather and geocoding by ", a("https://open-meteo.com", "Open-Meteo"), ". Holidays by ", a("https://date.nager.at", "Nager.Date"), "."),
+      h("p", "Country facts from ", a("https://github.com/mledoze/countries", "world-countries"), " (the open dataset behind REST Countries). Map: Natural Earth.")
+    ], { cls: "small" });
   }
   function replayPostcard(p) {
     audio.unlock();
@@ -2620,7 +2848,7 @@
     audio.setStatic(0);
     audio.status = "idle";
     audio._emit({});
-    if (app.tuner && !app.tunerScreen.classList.contains("hidden")) app.tuner.resume();
+    if (app.tuner && (!isPhone() || app.tab === "radio")) app.tuner.resume();
   }
   app.replay = replayPostcard;
   app.showPlace = (cc) => {
@@ -2628,6 +2856,7 @@
     app.map.focusCountry(cc);
     setTimeout(() => onMapPick(cc), 650);
   };
+  app.showMap = () => showMap();
   document.addEventListener("rp:modals-closed", () => {
     if (app.replaying && app.tuner) stopReplay();
   });
@@ -2638,9 +2867,10 @@
       if (i >= 0) L.splice(i, 1);
       else L.unshift({ ...item, savedAt: (/* @__PURE__ */ new Date()).toISOString() });
       save();
-      toast(i >= 0 ? `Removed from favorites` : `\u2665 Saved to favorites: ${item.name || item.art && item.art.title || ""}`, { icon: i >= 0 ? "\u2661" : "\u2665", ms: 2200 });
+      toast(i >= 0 ? `Removed from favorites` : `Saved to favorites: ${item.name || item.art && item.art.title || ""}`, { ms: 2200 });
       if (kind === "places") {
-        renderSide();
+        renderInfo();
+        renderDest();
       }
       return i < 0;
     }
@@ -2678,7 +2908,7 @@
       save();
     });
     modal([
-      h("h2", "\u{1F3B5} What's this song?"),
+      h("h2", "What's this song?"),
       fresh ? h("p", hidden ? "Saved to the Song log in your passport (the station name will show once you've revealed the country)." : "Saved to the Song log in your passport, with the exact time you heard it.") : null,
       h("div.song-card", h("b", hidden ? "Mystery station" : e.name), h("div.dim", `${day} \xB7 ${time} your time${e.localLabel ? ` \xB7 ${e.localLabel} there` : ""}`)),
       h("p.dim.small", "Radio Passport can't identify songs itself: there's no free song-recognition service it could use without an account key, and browsers don't let a page read the audio of other sites' streams. These are the best ways to find it:"),
@@ -2693,33 +2923,85 @@
     ], { cls: "small song-modal" });
   }
   app.openSongEntry = openSongEntry;
-  function buildMapScreen() {
+  function buildMapPanel() {
     const mapBox = h("div.map-box");
-    app.side = h("aside.side");
     app.guessBanner = h("div.guess-banner.hidden");
+    app.destBox = h("div.dest");
     const zoomBtns = h(
       "div.map-zoom",
-      h("button.btn.ghost.icon", { title: "Zoom in", on: { click: () => app.map.zoomBy(0.7) } }, "+"),
-      h("button.btn.ghost.icon", { title: "Zoom out", on: { click: () => app.map.zoomBy(1.4) } }, "\u2212"),
-      h("button.btn.ghost.icon", { title: "Whole world", on: { click: () => app.map.zoomToRegion(null) } }, "\u25CE")
+      h("button.btn.icon", { title: "Zoom in", "aria-label": "Zoom in", on: { click: () => app.map.zoomBy(0.6) } }, icon("plus")),
+      h("button.btn.icon", { title: "Zoom out", "aria-label": "Zoom out", on: { click: () => app.map.zoomBy(1.6) } }, icon("minus")),
+      h("button.btn.icon", { title: "Whole world", "aria-label": "Whole world", on: { click: () => app.map.zoomToRegion(null) } }, icon("globe"))
     );
     app.regionBar = h("div.region-bar");
-    mapBox.append(app.guessBanner, zoomBtns);
-    app.mapScreen.append(h("div.map-col", app.regionBar, mapBox), app.side);
+    mapBox.append(app.guessBanner, app.destBox, zoomBtns, h("div.map-legend", h("span.lg.lg-visited", "Visited"), h("span.lg.lg-current", "You are here"), h("span.lg.lg-locked", "Locked")));
+    app.mapPanel.append(h("div.map-tools", buildSearch(), app.regionBar), mapBox);
     app.map = new WorldMap(mapBox, { onPick: onMapPick, onHover: mapTipInfo });
     renderMap();
-    renderSide();
     app.map.zoomToRegion("europe");
-    setInterval(() => {
-      if (!app.mapScreen.classList.contains("hidden")) renderMap();
-    }, 6e4);
+    setInterval(() => renderMap(), 6e4);
     getHolidaysWorldwide(todayStr()).then((m) => {
       app.holidaysToday = m || {};
       renderMap();
-      renderSide();
+      renderInfo();
     });
   }
+  function buildSearch() {
+    const input = h("input.search-input", { type: "search", placeholder: "Find a country", "aria-label": "Find a country", autocomplete: "off", spellcheck: false });
+    const list = h("div.search-list.hidden", { role: "listbox" });
+    let hits = [], sel = 0;
+    const norm = (x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const go = (c) => {
+      input.value = "";
+      list.classList.add("hidden");
+      input.blur();
+      showMap();
+      app.map.focusCountry(c.cc);
+      setTimeout(() => onMapPick(c.cc), 700);
+    };
+    const draw = () => {
+      list.innerHTML = "";
+      hits.forEach((c, i) => list.append(h(
+        "button.search-hit" + (i === sel ? ".on" : ""),
+        { role: "option", on: { pointerdown: (e) => e.preventDefault(), click: () => go(c) } },
+        flag(c.cc, 20, c.flag),
+        h("span", c.name),
+        h("span.dim", S.regions.includes(c.region) ? c.capital || "" : "Locked")
+      )));
+      list.classList.toggle("hidden", !hits.length);
+    };
+    input.addEventListener("input", () => {
+      const q = norm(input.value.trim());
+      sel = 0;
+      if (!q) {
+        hits = [];
+        return draw();
+      }
+      const score = (c) => {
+        const n = norm(c.name);
+        return n.startsWith(q) ? 0 : n.includes(" " + q) ? 1 : n.includes(q) ? 2 : c.capital && norm(c.capital).startsWith(q) ? 3 : 9;
+      };
+      hits = COUNTRIES.map((c) => [score(c), c]).filter((x) => x[0] < 9).sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name)).slice(0, 7).map((x) => x[1]);
+      draw();
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + hits.length) % Math.max(1, hits.length);
+        draw();
+      } else if (e.key === "Enter" && hits[sel]) go(hits[sel]);
+      else if (e.key === "Escape") {
+        input.value = "";
+        hits = [];
+        draw();
+        input.blur();
+      }
+    });
+    input.addEventListener("blur", () => setTimeout(() => list.classList.add("hidden"), 150));
+    return h("div.search", icon("search"), input, list);
+  }
   function renderMap(extra = {}) {
+    if (!app.map) return;
     app.map.update({
       regions: S.regions,
       visited: visitedCounts(),
@@ -2732,7 +3014,7 @@
     app.regionBar.innerHTML = "";
     for (const [id, r] of Object.entries(REGIONS)) {
       const open = S.regions.includes(id);
-      app.regionBar.append(h("button.region-chip" + (open ? "" : ".locked"), { on: { click: () => app.map.zoomToRegion(id) }, title: open ? r.name : `${r.name}: locked. Unlock in Duty Free` }, open ? "" : "\u{1F512} ", r.name));
+      app.regionBar.append(h("button.region-chip" + (open ? "" : ".locked"), { on: { click: () => app.map.zoomToRegion(id) }, title: open ? r.name : `${r.name}: locked. Unlock in Duty Free` }, r.name));
     }
   }
   function mapTipInfo(cc) {
@@ -2740,96 +3022,138 @@
     if (!c) return null;
     const lines = [];
     const n = visitedCounts()[cc];
-    if (!S.regions.includes(c.region)) lines.push(h("div.tip-line.lock", `\u{1F512} ${REGIONS[c.region].name} is locked`));
-    if (dailyCountry() === cc) lines.push(h("div.tip-line.gold", `\u2605 Today's featured country (+${CONFIG.BONUS_DAILY_COUNTRY} mi)`));
-    if (app.holidaysToday[cc]) lines.push(h("div.tip-line", `\u{1F389} Holiday today: ${app.holidaysToday[cc]}`));
-    if (S.upgrades.ferry && isNightAt(c.lat, c.lng)) lines.push(h("div.tip-line", "\u{1F319} Night there now"));
+    if (!S.regions.includes(c.region)) lines.push(h("div.tip-line.lock", `${REGIONS[c.region].name} is locked`));
+    if (dailyCountry() === cc) lines.push(h("div.tip-line.gold", `\u2605 Featured today (+${CONFIG.BONUS_DAILY_COUNTRY} mi)`));
+    if (app.holidaysToday[cc]) lines.push(h("div.tip-line", `Holiday today: ${app.holidaysToday[cc]}`));
+    if (S.upgrades.ferry && isNightAt(c.lat, c.lng)) lines.push(h("div.tip-line", "Night there now"));
     lines.push(h("div.tip-line.dim", n ? `${n} stamp${n > 1 ? "s" : ""} collected` : "Not visited yet"));
     return h("div", lines);
   }
-  function renderSide() {
-    const s2 = app.side;
+  function renderDest() {
+    if (!app.destBox) return;
+    const t = S.trip, cur = t && t.current;
+    const hidden = cur && cur.mystery && !cur.revealed;
+    const p = app.place || {};
+    let label, name, sub, extra = [];
+    if (!cur) {
+      label = t ? `Trip ${t.number}` : "No trip";
+      name = t ? t.tickets > 0 ? "Where to?" : "Trip complete" : "Radio Passport";
+      sub = t ? t.tickets > 0 ? `${t.tickets} ticket${t.tickets === 1 ? "" : "s"} left \xB7 pick a country` : "Out of tickets \xB7 head home" : "Tune in \xB7 travel \xB7 collect";
+    } else if (hidden) {
+      label = "Mystery flight";
+      name = "Somewhere\u2026";
+      const left = 3 - cur.guesses.length;
+      sub = `Listen closely${left > 0 ? ` \xB7 ${left} bonus guess${left > 1 ? "es" : ""}` : ""}`;
+      extra.push(h("button.btn.small", { on: { click: startGuess } }, "Guess the country"));
+    } else {
+      const c = byCC[cur.cc], info = p.info && S.trip.current === cur ? p.info : null;
+      const lt = info ? localTime(p.wx, info) : null;
+      label = "Destination";
+      name = c.name;
+      sub = [lt ? `${lt.label} local` : null, p.wx ? `${temp(p.wx.temp)} ${p.wx.desc.toLowerCase()}` : null, info && info.capital ? `Capital ${info.capital}` : null].filter(Boolean).join(" \xB7 ");
+      if (dailyCountry() === cur.cc && !S.dailyVisits.includes(todayStr())) extra.push(h("span.badge.gold", `\u2605 Featured \xB7 +${CONFIG.BONUS_DAILY_COUNTRY} mi`));
+      if (p.holiday) extra.push(h("span.badge", `Holiday: ${p.holiday.name}`));
+      if (cur.guessedRight) extra.push(h("span.badge.gold", "Guessed it"));
+    }
+    const heartBtn = cur && !hidden ? heart("places", () => ({ id: cur.cc, name: byCC[cur.cc].name })) : null;
+    app.destBox.replaceChildren(...[h("div.dest-label", label), h("div.dest-name", name, heartBtn), h("div.dest-sub", sub), extra.length ? h("div.badges", extra) : null].filter(Boolean));
+    const phoneSub = cur ? [sub, `${t.tickets} ticket${t.tickets === 1 ? "" : "s"} left`].filter(Boolean).join(" \xB7 ") : sub;
+    app.destHead.replaceChildren(h("div.dh-name", name), h("div.dh-sub", phoneSub));
+  }
+  function renderInfo() {
+    const s2 = app.info;
+    if (!s2) return;
     s2.innerHTML = "";
     const t = S.trip;
-    const trip = h("div.card.trip-card");
+    const trip = h("div.block.trip-block");
     if (!t) {
       trip.append(
-        h("h3", "Ready for a trip?"),
-        h("p", `Each trip comes with ${ticketsPerTrip()} travel tickets. Spend one to fly somewhere, then turn the dial to find live broadcasts.`),
-        h("button.btn.big", { on: { click: () => {
+        h("div.block-head", "Next trip"),
+        h("p", `${ticketsPerTrip()} tickets. Fly somewhere, then tune the band to find live broadcasts.`),
+        h("button.btn.primary.wide", { on: { click: () => {
+          audio.unlock();
           startTrip();
-          toast("Bon voyage! Pick a country on the map.", { icon: "\u{1F9F3}" });
-        } } }, "\u{1F9F3} Start a new trip")
+          toast("Bon voyage! Pick a country on the map.");
+          if (isPhone()) setTab("map");
+        } } }, "Start a new trip")
       );
     } else {
       const cur = t.current;
       trip.append(
-        h("h3", `Trip #${t.number}`),
-        h("div.trip-stats", h("span", `\u{1F3AB} ${t.tickets}/${t.ticketsMax} tickets`), h("span", `\u{1F583} ${t.stamps.length} stamps`), h("span", `\u2726 ${fmt(t.miles)} mi`))
+        h("div.block-head", `Trip ${t.number}`, h("span", `${t.tickets} / ${t.ticketsMax} tickets`)),
+        h("div.stats3", h("div", h("b", t.stamps.length), h("span", "stamps")), h("div", h("b", t.legs.length), h("span", "flights")), h("div", h("b", fmt(t.miles)), h("span", "miles")))
       );
-      if (cur) {
-        const hidden = cur.mystery && !cur.revealed;
-        trip.append(h("button.btn.big", { on: { click: () => showTuner() } }, hidden ? "\u{1F4FB} Back to the mystery dial" : ["\u{1F4FB} Back to the dial in ", (byCC[cur.cc] || {}).name]));
-      }
-      trip.append(h("p.dim", t.tickets > 0 ? "Click any unlocked country to fly there." : "Out of tickets. Finish listening, then head home to wrap up the trip."));
-      if (S.settings.explorer && t.tickets > 0) trip.append(h("button.btn.ghost.wide", { on: { click: mysteryFlight } }, "\u2753 Mystery flight (Explorer Mode)"));
-      trip.append(h("button.btn.ghost.wide", { on: { click: endTripPrompt } }, "\u{1F3E0} Head home & end trip"));
+      if (cur && isPhone()) trip.append(h("button.btn.wide", { on: { click: () => setTab("radio") } }, cur.mystery && !cur.revealed ? "Back to the mystery dial" : `Back to the radio in ${byCC[cur.cc].name}`));
+      if (t.tickets > 0) trip.append(h("p.dim.small", cur ? "Pick another country on the map to fly onward." : "Pick any unlocked country on the map."));
+      else trip.append(h("p.dim.small", "Out of tickets. Listen as long as you like, then head home to wrap up the trip."));
+      if (S.settings.explorer && t.tickets > 0) trip.append(h("button.btn.wide", { on: { click: mysteryFlight } }, "Mystery flight"));
+      trip.append(h("button.btn.ghost.wide", { on: { click: endTripPrompt } }, "Head home & end trip"));
     }
     s2.append(trip);
-    const d = dailyCountry(), dc = byCC[d];
-    const today = h("div.card.today-card", h("h3", "Today"), h("div.dim", (/* @__PURE__ */ new Date()).toLocaleDateString(void 0, { weekday: "long", day: "numeric", month: "long" })));
-    const doneToday = S.dailyVisits.includes(todayStr());
-    today.append(h(
-      "div.featured",
-      { on: { click: () => {
-        app.map.focusCountry(d);
-        onMapPick(d);
-      } } },
-      flag(d, 40, dc.flag),
-      h(
-        "div",
-        h("div.feat-label", "\u2605 Featured country"),
-        h("div.feat-name", dc.name),
-        h("div.dim", doneToday ? "\u2713 Bonus collected today" : `+${CONFIG.BONUS_DAILY_COUNTRY} miles for a stamp here today`)
-      )
+    const today = todayBlock();
+    today.classList.add("today-phone");
+    s2.append(today);
+    if (app.todaySlot) app.todaySlot.replaceChildren(todayBlock());
+    const done = Object.keys(S.completedSets).length;
+    const countries2 = new Set(S.postcards.map((p) => p.cc)).size;
+    s2.append(h(
+      "div.block",
+      h("div.block-head", "Passport"),
+      h("div.stats3", h("div", h("b", S.postcards.length), h("span", "stamps")), h("div", h("b", countries2), h("span", "countries")), h("div", h("b", `${done}/${SETS.length}`), h("span", "sets"))),
+      h("button.btn.ghost.wide", { on: { click: () => openAlbum(app) } }, "Open passport")
     ));
+    const how = installMode();
+    if (S.postcards.length && !S.settings.installHintDismissed && (how === "prompt" || how === "ios")) {
+      s2.append(h(
+        "div.block.install-card",
+        h("button.modal-x", { title: "Not now", "aria-label": "Not now", on: { click: () => {
+          S.settings.installHintDismissed = true;
+          save();
+          renderInfo();
+        } } }, "\u2715"),
+        h("div.block-head", "Get the app"),
+        h("p.dim.small", "Put Radio Passport on your home screen: its own icon, full screen, no browser bars."),
+        h("button.btn.wide", { on: { click: installApp } }, how === "ios" ? "Show me how" : "Install Radio Passport")
+      ));
+    }
+  }
+  function todayBlock() {
+    const d = dailyCountry(), dc = byCC[d];
+    const doneToday = S.dailyVisits.includes(todayStr());
+    const today = h(
+      "div.block.today-block",
+      h("div.block-head", "Today", h("span", (/* @__PURE__ */ new Date()).toLocaleDateString(void 0, { weekday: "short", month: "short", day: "numeric" }))),
+      h(
+        "button.featured",
+        { on: { click: () => {
+          app.map.focusCountry(d);
+          showMap();
+          onMapPick(d);
+        } } },
+        flag(d, 40, dc.flag),
+        h(
+          "div",
+          h("div.feat-label", "\u2605 Featured country"),
+          h("div.feat-name", dc.name),
+          h("div.dim.small", doneToday ? "Bonus collected today" : `+${CONFIG.BONUS_DAILY_COUNTRY} miles for a stamp here today`)
+        )
+      )
+    );
     const hol = Object.entries(app.holidaysToday);
     if (hol.length) {
-      today.append(h("div.hol-title", "\u{1F389} Public holidays today"));
       const ul = h("div.hol-list");
       for (const [cc, name] of hol.slice(0, 12)) {
         const c = byCC[cc];
         if (!c) continue;
         ul.append(h("button.hol", { title: name, on: { click: () => {
+          showMap();
           app.map.focusCountry(cc);
           onMapPick(cc);
-        } } }, flag(cc, 20, c.flag), " ", c.name, h("span.dim", ` \xB7 ${name}`)));
+        } } }, flag(cc, 20, c.flag), h("span", c.name), h("span.dim", name)));
       }
-      today.append(ul);
-    } else today.append(h("div.dim.small", "No public holidays found for today."));
-    s2.append(today);
-    const done = Object.keys(S.completedSets).length;
-    const countries2 = new Set(S.postcards.map((p) => p.cc)).size;
-    s2.append(h(
-      "div.card.snap-card",
-      h("h3", "Your passport"),
-      h("div.snap", h("div", h("b", S.postcards.length), h("span", "stamps")), h("div", h("b", countries2), h("span", "countries")), h("div", h("b", `${done}/${SETS.length}`), h("span", "sets"))),
-      h("button.btn.ghost.wide", { on: { click: () => openAlbum(app) } }, "\u{1F4D4} Open passport")
-    ));
-    const how = installMode();
-    if (S.postcards.length && !S.settings.installHintDismissed && (how === "prompt" || how === "ios")) {
-      s2.append(h(
-        "div.card.install-card",
-        h("button.modal-x", { title: "Not now", "aria-label": "Not now", on: { click: () => {
-          S.settings.installHintDismissed = true;
-          save();
-          renderSide();
-        } } }, "\xD7"),
-        h("h3", "\u{1F4F2} Get the app"),
-        h("p.dim.small", "Put Radio Passport on your home screen: its own icon, full screen, no browser bars."),
-        h("button.btn.wide", { on: { click: installApp } }, how === "ios" ? "Show me how" : "Install Radio Passport")
-      ));
+      today.append(h("div.sub-head", "Holidays today"), ul);
     }
+    return today;
   }
   var isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
   function installMode() {
@@ -2846,8 +3170,8 @@
       window.rpInstallPrompt = null;
       p.prompt();
       const { outcome } = await p.userChoice;
-      if (outcome === "accepted") toast("Installed! Look for the radio on your home screen.", { icon: "\u{1F4F2}", ms: 5e3 });
-      renderSide();
+      if (outcome === "accepted") toast("Installed! Look for the radio on your home screen.", { ms: 5e3 });
+      renderInfo();
       return;
     }
     modal(installHelp(how), { cls: "small" });
@@ -2877,9 +3201,7 @@
       h("p.dim.small", "Firefox on computers can't install web apps; Chrome, Edge, Safari (Mac) and every phone browser can.")
     ];
   }
-  document.addEventListener("rp:installable", () => {
-    if (app.side) renderSide();
-  });
+  document.addEventListener("rp:installable", () => renderInfo());
   function onMapPick(cc) {
     audio.unlock();
     if (app.guessing) return app.guessing(cc);
@@ -2888,13 +3210,14 @@
     const t = S.trip;
     const locked = !S.regions.includes(c.region);
     const isCurrent = t && t.current && t.current.cc === cc && (!t.current.mystery || t.current.revealed);
+    app.map.pick(cc);
     const body = [h("div.fly-head", flag(cc, 56, c.flag), h("div", h("h2", c.name, " ", heart("places", () => ({ id: cc, name: c.name }))), h("div.dim", `${c.capital ? c.capital + " \xB7 " : ""}${REGIONS[c.region].name}`)))];
     const badges = h("div.badges");
     if (dailyCountry() === cc) badges.append(h("span.badge.gold", `\u2605 Featured today +${CONFIG.BONUS_DAILY_COUNTRY} mi`));
-    if (app.holidaysToday[cc]) badges.append(h("span.badge", `\u{1F389} ${app.holidaysToday[cc]}`));
+    if (app.holidaysToday[cc]) badges.append(h("span.badge", `Holiday: ${app.holidaysToday[cc]}`));
     const n = visitedCounts()[cc];
-    if (n) badges.append(h("span.badge", `\u{1F583} ${n} collected`));
-    if (S.upgrades.ferry && isNightAt(c.lat, c.lng)) badges.append(h("span.badge.night", "\u{1F319} Night-time"));
+    if (n) badges.append(h("span.badge", `${n} stamp${n > 1 ? "s" : ""} collected`));
+    if (S.upgrades.ferry && isNightAt(c.lat, c.lng)) badges.append(h("span.badge.night", "Night-time"));
     body.push(badges);
     let m;
     const actions = h("div.row.end");
@@ -2905,27 +3228,27 @@
         buyRegion(c.region);
         m.close();
         onMapPick(cc);
-      } } }, `\u{1F513} Unlock ${REGIONS[c.region].name} \xB7 ${fmt(cost)} mi`));
+      } } }, `Unlock ${REGIONS[c.region].name} \xB7 ${fmt(cost)} mi`));
     } else if (isCurrent) {
-      actions.append(h("button.btn", { on: { click: () => {
+      actions.append(h("button.btn.primary", { on: { click: () => {
         m.close();
         showTuner();
-      } } }, "\u{1F4FB} Back to the dial"));
+      } } }, "Back to the radio"));
     } else if (t && t.tickets <= 0) {
       body.push(h("p", "You are out of tickets for this trip. Head home to finish it and start a fresh one."));
       actions.append(h("button.btn", { on: { click: () => {
         m.close();
         endTripPrompt();
-      } } }, "\u{1F3E0} Head home"));
+      } } }, "Head home"));
     } else {
       if (!t) body.push(h("p.dim", `This starts a new trip with ${ticketsPerTrip()} tickets.`));
-      actions.append(h("button.btn", { on: { click: () => {
+      actions.append(h("button.btn.primary", { on: { click: () => {
         m.close();
         flyTo(cc);
-      } } }, `\u2708 Fly here \xB7 1 ticket`));
+      } } }, `Fly here \xB7 1 ticket`));
     }
     body.push(actions);
-    m = modal(body, { cls: "small fly-modal" });
+    m = modal(body, { cls: "small fly-modal", onClose: () => app.map.pick(null) });
   }
   function startTrip() {
     S.tripCount += 1;
@@ -2934,20 +3257,21 @@
     S.trip = { id: "t" + Date.now(), number: S.tripCount, startedAt: (/* @__PURE__ */ new Date()).toISOString(), tickets: ticketsPerTrip(), ticketsMax: ticketsPerTrip(), stamps: [], miles: 0, legs: [], setsBefore: before, setsCompleted: [], current: null };
     save();
     renderHeader();
-    renderSide();
+    if (!app.tuner) renderIdle();
+    else renderInfo();
   }
   async function flyTo(cc, { mystery = false } = {}) {
     if (!S.trip) startTrip();
     if (S.trip.tickets <= 0) return;
     const c = byCC[cc];
-    const wait = toast(mystery ? "Checking the airwaves at a secret destination\u2026" : `Checking the airwaves over ${c.name}\u2026`, { icon: "\u{1F4E1}", ms: 2500 });
+    toast(mystery ? "Checking the airwaves at a secret destination\u2026" : `Checking the airwaves over ${c.name}\u2026`, { ms: 2500 });
     const list = await getStations(cc);
     if (list === null) {
-      toast("The radio directory is unreachable right now. Your ticket is safe. Try again in a moment.", { icon: "\u{1F4F5}", ms: 5e3 });
+      toast("The radio directory is unreachable right now. Your ticket is safe. Try again in a moment.", { ms: 5e3 });
       return false;
     }
     if (!list.length) {
-      if (!mystery) toast(`No playable live streams in ${c.name} right now. Ticket not used.`, { icon: "\u{1F4FB}", ms: 4500 });
+      if (!mystery) toast(`No playable live streams in ${c.name} right now. Ticket not used.`, { ms: 4500 });
       return false;
     }
     const n = stationsPerDial();
@@ -2957,15 +3281,16 @@
     S.trip.legs.push(cc);
     S.trip.current = { cc, mystery, revealed: !mystery, guesses: [], guessedRight: false, stations, freqs: assignFrequencies(stations.length), lock: {}, dead: {}, found: {}, stamped: [], landedAt: (/* @__PURE__ */ new Date()).toISOString() };
     save();
-    renderHeader();
-    renderSide();
     if (app.tuner) {
       app.tuner.destroy();
       app.tuner = null;
     }
+    app.place = {};
     audio.stopStream();
     audio.setStatic(0);
-    if (!mystery) await app.map.flight(from, cc);
+    renderHeader();
+    renderMap();
+    if (!mystery && (!isPhone() || app.tab === "map")) await app.map.flight(from, cc);
     showTuner();
     return true;
   }
@@ -2979,7 +3304,7 @@
       const ok = await flyTo(c.cc, { mystery: true });
       if (ok !== false) return;
     }
-    toast("The mystery airline is grounded right now. Try again soon.", { icon: "\u{1F6EC}" });
+    toast("The mystery airline is grounded right now. Try again soon.");
   }
   function endTripPrompt() {
     const t = S.trip;
@@ -3003,10 +3328,9 @@
     S.lastTripSummary = { number: t.number, stamps: cards.length, miles: t.miles, countries: countries2, sets: progressed.map((x) => x.set.id) };
     S.trip = null;
     save();
+    renderIdle();
     showMap();
     renderHeader();
-    renderSide();
-    renderMap();
     const body = [
       h(
         "div.summary-head",
@@ -3037,32 +3361,24 @@
     const m = modal(body, { cls: "summary" });
   }
   function showMap() {
-    app.mapScreen.classList.remove("hidden");
-    app.tunerScreen.classList.add("hidden");
-    if (app.tuner) app.tuner.setActive(false);
+    setTab("map");
     renderMap();
-    renderSide();
+    renderInfo();
   }
   function showTuner() {
     const cur = S.trip && S.trip.current;
-    if (!cur) return showMap();
-    app.mapScreen.classList.add("hidden");
-    app.tunerScreen.classList.remove("hidden");
-    if (!app.tuner) buildTuner();
-    else {
-      app.tuner.setActive(true);
-      app.tuner.setExplorer(cur.mystery && !cur.revealed);
+    if (!cur) {
+      renderIdle();
+      return showMap();
     }
-    renderPlaceCard();
+    if (!app.tuner) buildTuner();
+    else app.tuner.setExplorer(cur.mystery && !cur.revealed);
+    setTab("radio");
+    renderDest();
   }
   function buildTuner() {
     const cur = S.trip.current;
-    app.tunerScreen.innerHTML = "";
-    app.placeCard = h("div.place-card");
-    const back = h("button.btn.ghost", { on: { click: showMap } }, "\u{1F5FA} Map");
-    const radioBox = h("div.radio-box");
-    app.tunerScreen.append(h("div.tuner-top", back, app.placeCard), radioBox);
-    app.tuner = new Tuner(radioBox, {
+    app.tuner = new Tuner({
       stations: cur.stations,
       freqs: cur.freqs,
       lock: cur.lock,
@@ -3091,6 +3407,12 @@
       },
       onChange: () => save()
     });
+    app.bandSlot.replaceChildren(app.tuner.band);
+    app.lcdSlot.replaceChildren(app.tuner.display);
+    app.deckSlot.replaceChildren(app.tuner.deck);
+    app.presetSlot.replaceChildren(app.tuner.presets);
+    app.tuner.setActive(!isPhone() || app.tab === "radio");
+    renderInfo();
     clearInterval(app._saveLoop);
     app._saveLoop = setInterval(() => {
       if (S.trip && S.trip.current) save();
@@ -3098,83 +3420,37 @@
     loadPlace(cur);
   }
   async function loadPlace(cur) {
-    cur.info = null;
+    app.place = {};
+    renderDest();
     const info = await getCountryInfo(cur.cc);
-    if (S.trip.current !== cur) return;
+    if (S.trip?.current !== cur) return;
     app.place = { info };
-    renderPlaceCard();
-    const [wx] = await Promise.all([getWeather(info.capLat, info.capLng)]);
-    if (S.trip.current !== cur) return;
+    renderDest();
+    const wx = await getWeather(info.capLat, info.capLng);
+    if (S.trip?.current !== cur) return;
     app.place.wx = wx;
     const lt = localTime(wx, info);
     app.place.holiday = lt ? await holidayOn(cur.cc, lt.date) : null;
-    if (S.trip.current !== cur) return;
-    renderPlaceCard();
-  }
-  function renderPlaceCard() {
-    const cur = S.trip && S.trip.current;
-    if (!cur || !app.placeCard) return;
-    const c = byCC[cur.cc];
-    const pc = app.placeCard;
-    pc.innerHTML = "";
-    const hidden = cur.mystery && !cur.revealed;
-    const t = S.trip;
-    if (hidden) {
-      pc.append(
-        h("div.place-flag.mystery", "?"),
-        h(
-          "div.place-main",
-          h("div.place-name", "Somewhere\u2026"),
-          h("div.place-sub", `Listen closely. ${3 - cur.guesses.length > 0 ? `${3 - cur.guesses.length} guess${3 - cur.guesses.length > 1 ? "es" : ""} for bonus miles` : ""}`)
-        ),
-        h("button.btn", { on: { click: startGuess } }, "\u{1F9ED} Guess the country")
-      );
-    } else {
-      const p = app.place || {};
-      const info = p.info;
-      const lt = localTime(p.wx, info);
-      const wxIcon = p.wx ? p.wx.kind === "clear" && !p.wx.isDay ? WEATHER_ICON.clearNight : WEATHER_ICON[p.wx.kind] : "";
-      pc.append(
-        h("div.place-flag", flag(cur.cc, 64, c.flag)),
-        h(
-          "div.place-main",
-          h("div.place-name", c.name, heart("places", () => ({ id: cur.cc, name: c.name })), cur.guessedRight ? h("span.badge.gold", "\u{1F442} guessed!") : null),
-          h("div.place-sub", [
-            info && info.capital ? `Capital: ${info.capital}` : null,
-            lt ? `\u{1F570} ${lt.label} local` : null,
-            p.wx ? `${wxIcon} ${p.wx.desc}, ${temp(p.wx.temp)}` : null
-          ].filter(Boolean).join("  \xB7  ")),
-          h(
-            "div.badges",
-            dailyCountry() === cur.cc && !S.dailyVisits.includes(todayStr()) ? h("span.badge.gold", `\u2605 Featured today: +${CONFIG.BONUS_DAILY_COUNTRY} mi on your first stamp`) : null,
-            p.holiday ? h("span.badge", `\u{1F389} Holiday: ${p.holiday.name}`) : null
-          )
-        )
-      );
-    }
-    pc.append(h(
-      "div.place-trip",
-      h("div.dim", `\u{1F3AB} ${t.tickets} left`),
-      t.tickets > 0 ? h("button.btn.ghost", { on: { click: showMap } }, "\u2708 Fly onward") : h("button.btn.ghost", { on: { click: endTripPrompt } }, "\u{1F3E0} Head home")
-    ));
+    if (S.trip?.current !== cur) return;
+    renderDest();
   }
   function startGuess() {
     const cur = S.trip.current;
-    app.mapScreen.classList.remove("hidden");
-    app.tunerScreen.classList.add("hidden");
-    if (app.tuner) app.tuner.setActive(false, { keepStatic: false });
+    setTab("map");
     app.guessBanner.classList.remove("hidden");
+    document.body.classList.add("guessing");
     const left = () => 3 - cur.guesses.length;
     const banner = () => {
       app.guessBanner.innerHTML = "";
       app.guessBanner.append(
-        h("span", `\u{1F9ED} Where is this broadcast from? Click a country. ${left() > 0 ? `(${left()} bonus guess${left() > 1 ? "es" : ""} left)` : ""}`),
+        h("span", `Where is this broadcast from? Pick a country.${left() > 0 ? ` ${left()} bonus guess${left() > 1 ? "es" : ""} left.` : ""}`),
         h("button.btn.ghost", { on: { click: finish } }, "Back to the radio")
       );
     };
     const finish = () => {
       app.guessing = null;
       app.guessBanner.classList.add("hidden");
+      document.body.classList.remove("guessing");
       renderMap({ mode: "fly", guessed: [] });
       showTuner();
     };
@@ -3189,7 +3465,7 @@
         cur.guessedRight = true;
         if (bonus) addMiles(bonus);
         save();
-        toast(`Yes! It's ${byCC[cc].name}.${bonus ? ` +${bonus} miles` : ""}`, { icon: "\u{1F3AF}", ms: 4e3 });
+        toast(`Yes! It's ${byCC[cc].name}.${bonus ? ` +${bonus} miles` : ""}`, { ms: 4e3 });
         reveal();
         finish();
         return;
@@ -3200,19 +3476,20 @@
       if (cur.guesses.length >= 3) {
         cur.revealed = true;
         save();
-        toast(`Not quite: it was ${byCC[cur.cc].name}. Still yours to stamp!`, { icon: "\u{1F5FA}", ms: 4500 });
+        toast(`Not quite: it was ${byCC[cur.cc].name}. Still yours to stamp!`, { ms: 4500 });
         reveal();
         finish();
       } else {
-        toast(`Not ${byCC[cc].name}. Listen again and try once more.`, { icon: "\u{1F442}" });
+        toast(`Not ${byCC[cc].name}. Listen again and try once more.`);
         banner();
+        renderDest();
       }
     };
   }
   function reveal() {
     if (app.tuner) app.tuner.setExplorer(false);
     loadPlace(S.trip.current);
-    renderSide();
+    renderInfo();
   }
   var withTimeout = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]);
   async function stamp(st) {
@@ -3227,7 +3504,7 @@
     }
     registerClick(st.uuid);
     const c = byCC[cur.cc];
-    const dev = modal(h("div.developing", h("div.dev-stamp", "\u{1F583}"), h("p", "Developing your postcard\u2026")), { cls: "small", dismissable: false });
+    const dev = modal(h("div.developing", h("div.dev-stamp"), h("p", "Developing your postcard\u2026")), { cls: "small", dismissable: false });
     const info = await getCountryInfo(cur.cc);
     const lat = st.geo ? st.geo[0] : info.capLat, lng = st.geo ? st.geo[1] : info.capLng;
     const [wx, wiki, art] = await Promise.all([
@@ -3307,7 +3584,7 @@
     save();
     dev.close();
     renderHeader();
-    renderPlaceCard();
+    renderDest();
     const touched = SETS.filter((set) => {
       const a = setProgress(set, before).have, b = setProgress(set, S.postcards).have;
       return b > a;
@@ -3331,7 +3608,7 @@
       )
     ];
     const m = modal(body, { cls: "stamp-modal" });
-    if (done.length) setTimeout(() => done.forEach((s2, i) => setTimeout(() => toast(`Set complete: ${s2.name}! +${s2.reward} mi`, { icon: s2.icon, ms: 5e3 }), i * 600)), 900);
+    if (done.length) setTimeout(() => done.forEach((s2, i) => setTimeout(() => toast(`Set complete: ${s2.name}! +${s2.reward} mi`, { ms: 5e3 }), i * 600)), 900);
   }
   function buyRegion(r) {
     const cost = regionCost();
@@ -3339,20 +3616,20 @@
     S.miles -= cost;
     S.regions.push(r);
     save();
-    toast(`${REGIONS[r].name} added to your route map!`, { icon: "\u{1F5FA}" });
+    toast(`${REGIONS[r].name} added to your route map!`);
     renderHeader();
     renderMap();
-    renderSide();
+    renderInfo();
   }
   function openShop() {
     let m;
     const body = h("div.shop");
     const render = () => {
       body.innerHTML = "";
-      body.append(h("div.shop-head", h("h2", "\u{1F6CD} Duty Free"), h("div.miles.big", h("span.miles-icon", "\u2726"), fmt(S.miles), h("span.miles-unit", "mi"))));
-      const item = (icon, name, desc, cost, owned, onBuy, extra) => h(
+      body.append(h("div.shop-head", h("h2", "Duty Free"), h("div.miles.big", fmt(S.miles), h("span.miles-unit", "mi"))));
+      const item = (icon2, name, desc, cost, owned, onBuy, extra) => h(
         "div.shop-item" + (owned ? ".owned" : ""),
-        h("div.shop-icon", icon),
+        h("div.shop-icon", icon2),
         h("div.shop-text", h("b", name), h("div.dim", desc), extra || null),
         owned ? h("span.owned-tag", owned === true ? "Owned" : owned) : h("button.btn" + (S.miles >= cost ? "" : ".disabled"), { disabled: S.miles < cost, on: { click: () => {
           if (S.miles < cost) return;
@@ -3360,7 +3637,7 @@
           onBuy();
           save();
           renderHeader();
-          renderSide();
+          renderInfo();
           renderMap();
           render();
         } } }, `${fmt(cost)} mi`)
@@ -3371,7 +3648,7 @@
         const pips = max > 1 ? h("div.pips", Array.from({ length: max }, (_, i) => h("span.pip" + (i < lvl ? ".on" : "")))) : null;
         body.append(item(u.icon, u.name, u.desc, u.costs[lvl], lvl >= max ? max > 1 ? "Maxed" : true : false, () => {
           S.upgrades[id]++;
-          toast(`${u.name} acquired!`, { icon: u.icon });
+          toast(`${u.name} acquired!`, {});
           if (S.trip && id === "tickets") {
             S.trip.tickets++;
             S.trip.ticketsMax++;
@@ -3398,7 +3675,7 @@
             S.miles -= c.cost;
             S.cosmetics.ownedCovers.push(id);
             S.cosmetics.cover = id;
-            toast(`New cover: ${c.name}`, { icon: "\u{1F4D4}" });
+            toast(`New cover: ${c.name}`);
           } else return;
           save();
           renderHeader();
@@ -3416,7 +3693,7 @@
             S.miles -= c.cost;
             S.cosmetics.ownedInks.push(id);
             S.cosmetics.ink = id;
-            toast(`New ink: ${c.name}`, { icon: "\u{1F58B}" });
+            toast(`New ink: ${c.name}`);
           } else return;
           save();
           renderHeader();
@@ -3443,16 +3720,16 @@
         S = await importPassport(f);
         m.close();
         buildLayout();
-        toast(`Passport imported: ${S.postcards.length} stamps.`, { icon: "\u{1F4E5}" });
+        toast(`Passport imported: ${S.postcards.length} stamps.`);
       } catch (e) {
-        toast("Import failed: " + e.message, { icon: "\u26A0\uFE0F", ms: 5e3 });
+        toast("Import failed: " + e.message, { ms: 5e3 });
       }
     });
     const explorer = h("input", { type: "checkbox", checked: S.settings.explorer });
     explorer.addEventListener("change", () => {
       S.settings.explorer = explorer.checked;
       save();
-      renderSide();
+      renderInfo();
     });
     const units = h(
       "select",
@@ -3460,16 +3737,26 @@
         S.settings.units = e.target.value;
         setTempUnit(S.settings.units);
         save();
-        renderPlaceCard();
+        renderDest();
       } } },
       h("option", { value: "F", selected: S.settings.units !== "C" }, "\xB0F (Fahrenheit)"),
       h("option", { value: "C", selected: S.settings.units === "C" }, "\xB0C (Celsius)")
     );
+    const theme = h(
+      "select",
+      { on: { change: (e) => {
+        S.settings.theme = e.target.value;
+        save();
+        applyTheme();
+      } } },
+      ...[["auto", "Match my device"], ["dark", "Dark: receiver"], ["light", "Light: air mail"]].map(([v, t]) => h("option", { value: v, selected: (S.settings.theme || "auto") === v }, t))
+    );
     const m = modal([
-      h("h2", "\u2699 Settings & backup"),
+      h("h2", "Settings & backup"),
+      h("label.toggle.units", h("div", h("b", "Look"), h("div.dim", "Dark amber or light air mail.")), theme),
       h("label.toggle.units", h("div", h("b", "Temperature"), h("div.dim", "For weather on the radio and on your postcards.")), units),
       h("label.toggle", explorer, h("div", h("b", "Explorer Mode"), h("div.dim", "Adds \u201CMystery flights\u201D: you land somewhere unknown, listen, and guess the country on the map for bonus miles before stamping."))),
-      h("h3", "\u{1F4F2} App"),
+      h("h3", "App"),
       (() => {
         const how = installMode();
         return h(
@@ -3477,7 +3764,7 @@
           how === "installed" ? h("span.dim", "You're using the installed app. \u2713") : h("button.btn", { on: { click: () => {
             if (installMode() !== "prompt") m.close();
             installApp();
-          } } }, "\u{1F4F2} Install Radio Passport"),
+          } } }, "Install Radio Passport"),
           how === "installed" ? null : h("span.dim.small", "Its own icon, full screen, opens even without a connection.")
         );
       })(),
@@ -3489,9 +3776,9 @@
         "div.row",
         h("button.btn", { on: { click: () => {
           exportPassport();
-          toast("Passport exported.", { icon: "\u{1F4BE}" });
-        } } }, "\u{1F4BE} Export passport"),
-        h("button.btn.ghost", { on: { click: () => file.click() } }, "\u{1F4E5} Import passport"),
+          toast("Passport exported.");
+        } } }, "Export passport"),
+        h("button.btn.ghost", { on: { click: () => file.click() } }, "Import passport"),
         file
       ),
       h("h3", "Housekeeping"),
@@ -3499,8 +3786,8 @@
         "div.row",
         h("button.btn.ghost", { on: { click: () => {
           purgeCache();
-          toast("API cache cleared.", { icon: "\u{1F9F9}" });
-        } } }, "\u{1F9F9} Clear API cache"),
+          toast("API cache cleared.");
+        } } }, "Clear API cache"),
         h("button.btn.ghost.danger", { on: { click: async () => {
           if (!await confirmBox("Reset passport?", "This erases every stamp, mile and upgrade in this browser. Export first if you want a copy.", "Erase everything")) return;
           if (!await confirmBox("Really erase?", "There is no undo.", "Yes, erase")) return;
@@ -3526,12 +3813,12 @@
   function boot() {
     buildLayout();
     if (S.trip && S.trip.current) {
-      toast(`Welcome back! Your trip is still on.`, { icon: "\u{1F9F3}" });
+      toast(`Welcome back! Your trip is still on.`);
     }
     const since = S.postcards.length - (S.stampsAtExport || 0);
     const age = S.lastExport ? (Date.now() - new Date(S.lastExport)) / 864e5 : Infinity;
     if (since >= 5 && age > CONFIG.BACKUP_REMINDER_DAYS) {
-      setTimeout(() => toast(`${since} stamps since your last backup. \u2699 Settings \u2192 Export passport keeps them safe.`, { icon: "\u{1F4BE}", ms: 6e3 }), 1500);
+      setTimeout(() => toast(`${since} stamps since your last backup. Settings \u2192 Export passport keeps them safe.`, { ms: 6e3 }), 1500);
     }
     if (!S.postcards.length && !S.trip) {
       setTimeout(() => {
@@ -3544,7 +3831,7 @@
             audio.unlock();
             m.close();
             startTrip();
-          } } }, "\u{1F9F3} Start my first trip"))
+          } } }, "Start my first trip"))
         ], { cls: "small welcome" });
       }, 300);
     }

@@ -19,6 +19,7 @@ const CONFIG = {
   HINT_RANGE_MHZ: 1.0,        // from this far away, static thins and a whistle starts ("warmer")
   LOCK_MIN_SIGNAL: 0.55,      // 0–1: how precisely you must be tuned for the lock meter to fill
   KNOB_MHZ_PER_TURN: 1.5,     // one full turn of the knob (lower = finer control)
+  TOUCH_BAND_SPEED: 0.45,     // finger drags on the band move the needle this fraction of the distance (lower = finer)
   SHOW_UNFOUND_STATIONS: false, // true = show every station on the dial from the start (easy mode)
   CROSSFADE_MS: 1400,         // static → broadcast crossfade length
   STATIC_LEVEL: 0.22,         // static loudness relative to the master volume

@@ -5,6 +5,7 @@ import { h, flag } from './ui.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const s = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+const MIN_W = 16; // closest zoom (map units across), enough to pick out the Vatican
 const px = lng => (lng + 180) / 360 * MAP_W;
 const py = lat => (LAT_TOP - lat) / (LAT_TOP - LAT_BOT) * MAP_H;
 export const byCC = Object.fromEntries(COUNTRIES.map(c => [c.cc, c]));
@@ -42,13 +43,7 @@ export class WorldMap {
     this.opts = { regions: [], visited: {}, featured: null, holidays: {}, night: false, current: null, mode: 'fly', guessed: [] };
     this.vb = { x: 0, y: 0, w: MAP_W, h: MAP_H };
     this.svg = s('svg', { class: 'worldmap', viewBox: `0 0 ${MAP_W} ${MAP_H}`, preserveAspectRatio: 'xMidYMid meet' });
-    const defs = s('defs');
-    defs.innerHTML = `
-      <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-        <line x1="0" y1="0" x2="0" y2="6" stroke="rgba(90,65,40,.25)" stroke-width="2"/></pattern>
-      <radialGradient id="sea" cx="50%" cy="45%" r="75%"><stop offset="0" stop-color="#cfe0da"/><stop offset="1" stop-color="#a9c4bf"/></radialGradient>`;
-    this.svg.append(defs);
-    this.svg.append(s('rect', { x: -2000, y: -2000, width: MAP_W + 4000, height: MAP_H + 4000, fill: 'url(#sea)', class: 'sea' }));
+    this.svg.append(s('rect', { x: -4000, y: -4000, width: MAP_W + 8000, height: MAP_H + 8000, class: 'sea' }));
     // graticule
     const grat = s('g', { class: 'graticule' });
     for (let lng = -150; lng <= 150; lng += 30) grat.append(s('line', { x1: px(lng), y1: 0, x2: px(lng), y2: MAP_H }));
@@ -57,6 +52,7 @@ export class WorldMap {
     this.gNight = s('path', { class: 'night', id: 'rp-night' });
     this.gDots = s('g', { class: 'dots' });
     this.gMarks = s('g', { class: 'marks', id: 'rp-marks' });
+    this.gLabels = s('g', { class: 'labels' });
     this.gFlight = s('g', { class: 'flight' });
     this.svg.append(grat, this.gCountries, this.gNight, this.gDots, this.gMarks);
 
@@ -69,8 +65,11 @@ export class WorldMap {
         this.els[c.cc] = [p];
       }
       if (small) {
+        // tiny places (the Vatican, Monaco, island nations) get a ring that stays the same size on
+        // screen at every zoom, plus a wider invisible target that's easy to tap
         const dot = s('circle', { cx: c.x, cy: c.y, r: 2.2, 'data-cc': c.cc, class: 'country dot' });
-        this.gDots.append(dot);
+        const hit = s('circle', { cx: c.x, cy: c.y, r: 6, 'data-cc': c.cc, class: 'dot-hit' });
+        this.gDots.append(dot, hit);
         (this.els[c.cc] = this.els[c.cc] || []).push(dot);
       }
     }
@@ -78,18 +77,27 @@ export class WorldMap {
     // the Pacific. Countries and dots are real clones (clickable, tracked in this.els); the night
     // shading and markers are mirrored with <use>.
     this.allDots = [...this.gDots.children];
+    this.paths = Object.fromEntries(Object.entries(this.els).map(([cc, l]) => [cc, l[0]]));
     for (const off of [-MAP_W, MAP_W]) {
       const g = s('g', { class: 'world-copy', transform: `translate(${off},0)` });
       const cs = this.gCountries.cloneNode(true), ds = this.gDots.cloneNode(true);
-      for (const e of [...cs.children, ...ds.children]) this.els[e.dataset.cc].push(e);
+      for (const e of [...cs.children, ...ds.children]) if (!e.classList.contains('dot-hit')) this.els[e.dataset.cc].push(e);
       this.allDots.push(...ds.children);
       g.append(grat.cloneNode(true), cs, s('use', { href: '#rp-night' }), ds, s('use', { href: '#rp-marks' }));
       this.svg.append(g);
     }
-    this.svg.append(this.gFlight);
+    this.svg.append(this.gLabels, this.gFlight);
     this.tip = h('div.map-tip');
     root.append(this.svg, this.tip);
     this._bindPanZoom();
+    // keep the view's shape matched to the box (no letterboxing), centred on the same spot
+    let first = true;
+    new ResizeObserver(() => {
+      const r = this.svg.getBoundingClientRect(); if (!r.width || !r.height) return;
+      const cx = this.vb.x + this.vb.w / 2, cy = this.vb.y + this.vb.h / 2;
+      this._setVB(cx - this.vb.w / 2, cy - this.vb.w * this._aspect() / 2, this.vb.w);
+      if (first && this._pendingRegion !== undefined) { first = false; this.zoomToRegion(this._pendingRegion); }
+    }).observe(this.svg);
     this._bindHover(onHover);
   }
 
@@ -108,6 +116,7 @@ export class WorldMap {
         e.classList.toggle('current', current === c.cc && mode !== 'guess');
         e.classList.toggle('is-night', night && mode !== 'guess' && isNightAt(c.lat, c.lng, now));
         e.classList.toggle('wrong', mode === 'guess' && this.opts.guessed.includes(c.cc));
+        e.classList.toggle('picked', this.opts.picked === c.cc);
       }
     }
     this.gNight.setAttribute('d', night && mode !== 'guess' ? nightPath(now) : '');
@@ -119,15 +128,17 @@ export class WorldMap {
         const t = s('text', { x: c.x, y: c.y + dy, class: 'mark ' + cls }); t.textContent = txt;
         this.gMarks.append(t);
       };
-      for (const cc of Object.keys(holidays)) if (cc !== featured) mark(cc, '🎉', 'm-holiday');
+      for (const cc of Object.keys(holidays)) if (cc !== featured) mark(cc, '◆', 'm-holiday');
       if (featured) mark(featured, '★', 'm-featured');
       if (current) {
         const c = byCC[current];
-        if (c) { const pin = s('g', { class: 'pin', transform: `translate(${c.x},${c.y})` }); pin.innerHTML = '<path d="M0,0 C-4,-6 -6,-9 -6,-12 A6,6 0 1 1 6,-12 C6,-9 4,-6 0,0Z"/><circle cy="-12" r="2.2" fill="#f6ecd7"/>'; this.gMarks.append(pin); }
+        if (c) { const pin = s('g', { class: 'pin', transform: `translate(${c.x},${c.y})` }); pin.innerHTML = '<circle class="pin-ring" r="9"/><circle class="pin-dot" r="3.5"/>'; this.gMarks.append(pin); }
       }
     }
     this._scaleMarks();
   }
+  /** Highlight one country (the one whose card is open). */
+  pick(cc) { this.update({ picked: cc || null }); }
 
   /** Animated dashed flight path between two countries; resolves when done. */
   flight(fromCC, toCC) {
@@ -140,7 +151,7 @@ export class WorldMap {
       const mx = (ax + b.x) / 2, my = Math.min(ay, b.y) - Math.max(25, Math.hypot(b.x - ax, b.y - ay) * 0.3);
       const d = `M${ax},${ay} Q${mx},${my} ${b.x},${b.y}`;
       const path = s('path', { d, class: 'flight-path' });
-      const plane = s('text', { class: 'plane' }); plane.textContent = '✈';
+      const plane = s('path', { class: 'plane', d: 'M-9,-1.5 L3,-1.5 L-2,-8 L1,-8 L8,-1.5 L11,-1.5 Q13,0 11,1.5 L8,1.5 L1,8 L-2,8 L3,1.5 L-9,1.5 L-11,4 L-13,4 L-11,0 L-13,-4 L-11,-4Z' });
       this.gFlight.innerHTML = ''; this.gFlight.append(path, plane);
       const len = path.getTotalLength();
       // frame both ends if either is off screen
@@ -149,8 +160,8 @@ export class WorldMap {
       let wait = 0;
       if (!inView(ax, ay) || !inView(b.x, b.y)) {
         const x0 = Math.min(ax, b.x) - pad, x1 = Math.max(ax, b.x) + pad, y0 = Math.min(ay, b.y, my) - pad, y1 = Math.max(ay, b.y) + pad;
-        const w = Math.max(v.w, x1 - x0, (y1 - y0) * MAP_W / MAP_H);
-        this._animateTo((x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w * MAP_H / MAP_W / 2, w, true);
+        const a = this._aspect(), w = Math.max(v.w, x1 - x0, (y1 - y0) / a);
+        this._animateTo((x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w * a / 2, w, true);
         wait = 650;
       }
       let t0, dur = 1500, sc;
@@ -158,35 +169,69 @@ export class WorldMap {
         const k = Math.min(1, (performance.now() - t0) / dur), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
         const p = path.getPointAtLength(len * e), p2 = path.getPointAtLength(Math.min(len, len * e + 1));
         const ang = Math.atan2(p2.y - p.y, p2.x - p.x) * 180 / Math.PI;
-        plane.setAttribute('transform', `translate(${p.x},${p.y}) rotate(${ang}) scale(${Math.max(.35, sc)})`);
-        path.style.strokeWidth = Math.max(.6, 1.6 * sc);
+        plane.setAttribute('transform', `translate(${p.x},${p.y}) rotate(${ang}) scale(${sc})`);
         // reveal path progressively
         path.style.strokeDasharray = `${len * e} ${len}`;
         if (k < 1) requestAnimationFrame(step); else setTimeout(() => { this.gFlight.innerHTML = ''; res(); }, 250);
       };
       // the flight layer isn't mirrored, so keep the camera in the copy that holds the path
-      setTimeout(() => { t0 = performance.now(); sc = this.vb.w / MAP_W; step(); }, wait);
+      setTimeout(() => { t0 = performance.now(); sc = this._upp(); step(); }, wait);
     });
   }
 
   // ── pan & zoom ─────────────────────────────────────────────
+  _aspect() { const r = this.svg.getBoundingClientRect(); return r.width && r.height ? r.height / r.width : MAP_H / MAP_W; }
   _setVB(x, y, w, noWrap = false) {
-    w = Math.max(70, Math.min(MAP_W, w));
-    const hh = w * MAP_H / MAP_W;
+    w = Math.max(MIN_W, Math.min(MAP_W, w));
+    const hh = w * this._aspect();
     if (!noWrap) x = ((x % MAP_W) + MAP_W * 1.5) % MAP_W - MAP_W / 2; // endless sideways
-    y = Math.max(-hh * 0.1, Math.min(MAP_H - hh * 0.9, y));
+    y = hh >= MAP_H ? (MAP_H - hh) / 2 : Math.max(-hh * 0.08, Math.min(MAP_H - hh * 0.92, y));
     this.vb = { x, y, w, h: hh };
     this.svg.setAttribute('viewBox', `${x} ${y} ${w} ${hh}`);
     this._scaleMarks();
   }
+  /** Map units per screen pixel. */
+  _upp() { const r = this.svg.getBoundingClientRect(); return r.width ? this.vb.w / r.width : this.vb.w / 800; }
   _scaleMarks() {
-    const k = this.vb.w / MAP_W;
-    this.svg.style.setProperty('--k', k);
-    for (const d of this.allDots) d.setAttribute('r', Math.max(0.9, 3.2 * k));
-    for (const t of this.gMarks.querySelectorAll('text')) t.setAttribute('font-size', Math.max(5, 16 * k));
+    const u = this._upp();
+    this.svg.style.setProperty('--k', this.vb.w / MAP_W);
+    for (const d of this.allDots) d.setAttribute('r', (d.classList.contains('dot-hit') ? 9 : 3.2) * u);
+    for (const t of this.gMarks.querySelectorAll('text')) { t.setAttribute('font-size', 14 * u); t.setAttribute('stroke-width', 2.5 * u); }
     for (const p of this.gMarks.querySelectorAll('.pin')) {
       const tr = p.getAttribute('transform').replace(/ scale\(.*\)/, '');
-      p.setAttribute('transform', `${tr} scale(${Math.max(.3, 1.3 * k)})`);
+      p.setAttribute('transform', `${tr} scale(${u})`);
+    }
+    cancelAnimationFrame(this._lblRaf);
+    this._lblRaf = requestAnimationFrame(() => this._labels());
+  }
+
+  /** Country names, placed when they fit, biggest first, never overlapping. Off in guess mode. */
+  _labels() {
+    const g = this.gLabels; g.innerHTML = '';
+    if (this.opts.mode === 'guess') return;
+    const u = this._upp(), v = this.vb;
+    if (!this._bb) { this._bb = {}; for (const c of COUNTRIES) { const p = this.paths[c.cc]; this._bb[c.cc] = c.d && p && p.getBBox ? p.getBBox() : null; } }
+    const fs = 11 * u, cw = 6.1 * u; // font size and rough uppercase glyph width (map units)
+    const placed = [];
+    const order = COUNTRIES.slice().sort((a, b) => (b.area || 0) - (a.area || 0));
+    let n = 0;
+    for (const c of order) {
+      const bb = this._bb[c.cc];
+      const tiny = !bb || c.area < 2600;
+      const name = (c.name.length > 22 ? c.name.replace(/ and /, ' & ').split(',')[0] : c.name).toUpperCase();
+      const lw = name.length * cw;
+      if (!tiny && bb.width < lw * 0.85 && bb.height < fs * 3.2) continue; // doesn't fit yet
+      if (tiny && v.w > 260) continue;                                      // micro-states once zoomed in
+      // the copy of this country that's on screen
+      const x = c.x + Math.round((v.x + v.w / 2 - c.x) / MAP_W) * MAP_W, y = tiny ? c.y + 9 * u + fs * 0.5 : c.y;
+      if (x - lw / 2 < v.x + 4 * u || x + lw / 2 > v.x + v.w - 4 * u || y < v.y + fs || y > v.y + v.h - fs) continue;
+      const box = [x - lw / 2 - 2 * u, y - fs * 0.6, x + lw / 2 + 2 * u, y + fs * 0.6];
+      if (placed.some(b => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+      placed.push(box);
+      const t = s('text', { x, y, class: 'clabel' + (tiny ? ' tiny' : '') + (this.opts.regions.includes(c.region) ? '' : ' off'), 'font-size': fs, 'stroke-width': 3 * u });
+      t.textContent = name;
+      g.append(t);
+      if (++n > 90) break;
     }
   }
   _svgPoint(cx, cy) {
@@ -200,24 +245,30 @@ export class WorldMap {
     const r = this.svg.getBoundingClientRect();
     if (cx === undefined) { cx = r.left + r.width / 2; cy = r.top + r.height / 2; }
     const p = this._svgPoint(cx, cy);
-    const nw = Math.max(70, Math.min(MAP_W, this.vb.w * f));
+    const nw = Math.max(MIN_W, Math.min(MAP_W, this.vb.w * f));
     const k = nw / this.vb.w;
     this._setVB(p.x - (p.x - this.vb.x) * k, p.y - (p.y - this.vb.y) * k, nw);
   }
   zoomToRegion(region) {
-    if (!region) return this._animateTo(0, 0, MAP_W);
+    this._pendingRegion = region;
+    const a = this._aspect();
+    if (!region) return this._animateTo(0, 0, Math.min(MAP_W, Math.max(MAP_W * 0.62, MAP_H * 1.06 / a)));
     const list = COUNTRIES.filter(c => c.region === region && c.area > 3000);
     // robust bbox (ignore far-flung territories)
     const xs = list.map(c => c.x).sort((a, b) => a - b), ys = list.map(c => c.y).sort((a, b) => a - b);
     const q = (arr, t) => arr[Math.floor((arr.length - 1) * t)];
     let x0 = q(xs, .04), x1 = q(xs, .96), y0 = q(ys, .04), y1 = q(ys, .96);
     const pad = 30; x0 -= pad; x1 += pad; y0 -= pad; y1 += pad;
-    let w = Math.max(x1 - x0, (y1 - y0) * MAP_W / MAP_H);
-    this._animateTo((x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w * MAP_H / MAP_W / 2, w);
+    let w = Math.max(x1 - x0, (y1 - y0) / a);
+    this._animateTo((x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w * a / 2, w);
   }
-  focusCountry(cc, w = 260) {
+  focusCountry(cc, w) {
     const c = byCC[cc]; if (!c) return;
-    this._animateTo(c.x - w / 2, c.y - w * MAP_H / MAP_W / 2, w);
+    if (!w) { // close enough to see it and its neighbours
+      const p = this.paths[cc], bb = c.d && p ? p.getBBox() : null;
+      w = !bb || c.area < 2600 ? 30 : Math.max(60, Math.min(420, Math.max(bb.width, bb.height / this._aspect()) * 3));
+    }
+    this._animateTo(c.x - w / 2, c.y - w * this._aspect() / 2, w);
   }
   _animateTo(x, y, w, noWrap = false) {
     const a = { ...this.vb }, t0 = performance.now(), dur = 600;

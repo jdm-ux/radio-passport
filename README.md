@@ -90,13 +90,24 @@ set of 8 for the dial (Wider Dial adds up to 4), preferring ones you haven't sta
 gives you new channels. On the https website the browser can't play plain-http streams, so these are
 left out. That shrinks the pool, not the dial: only very small countries end up with fewer than 8.
 
-Click the **✦ miles** counter to open Duty Free.
+Click the **miles** counter to open Duty Free.
 
-**The map wraps around** like a globe: drag past the edge and you keep going, so Tokyo → Los Angeles
-flies east across the Pacific. Temperatures show in °F; switch to °C in ⚙ Settings.
+**The screen is one receiver.** The tuning band runs across the top, the display sits on the left,
+the map in the middle, the knob and **Stamp** on the right, and the stations you've found on this dial
+along the bottom (click one to glide back to it).
 
-**On a phone:** pinch and drag the map, turn the knob with your thumb, and swipe left or right to turn
-passport pages. Use your phone's volume buttons (there's no volume slider on small screens).
+**Two looks:** dark (amber display) and light (air mail). It follows your device's setting; switch
+with the sun/moon button at the top, or in Settings.
+
+**The map:** borders stay sharp at any zoom, country names appear as you zoom in, and tiny countries
+(the Vatican, Monaco, island nations) show as rings that are easy to tap. Type in **Find a country**
+to jump straight to one. The map wraps around like a globe: drag past the edge and you keep going, so
+Tokyo → Los Angeles flies east across the Pacific. Temperatures show in °F; switch to °C in Settings.
+
+**On a phone:** the app has tabs at the bottom: **Radio**, **Map**, **Passport**, **Shop**. On the
+Radio tab the band stands upright on the left: drag it up and down to tune (finger drags move the
+needle finely), and **Stamp** sits right above your thumb. Swipe left or right to turn passport pages,
+and use your phone's volume buttons.
 
 **Keys:** `M` mute · `←` `→` tune · `[` `]` seek · `Esc` close · `←` `→` flip album pages.
 
@@ -135,6 +146,7 @@ All in **`js/config.js`**. Edit it and reload the page; no rebuild needed:
 | `HINT_RANGE_MHZ` | 1.0 | how far away the "warmer" hints (thinner static, whistle) start |
 | `LOCK_MIN_SIGNAL` | 0.55 | how precisely you must be tuned for the lock to fill (0 = anywhere in range, 1 = dead center) |
 | `KNOB_MHZ_PER_TURN` | 1.5 | MHz per full knob turn (lower = finer) |
+| `TOUCH_BAND_SPEED` | 0.45 | how far the needle moves when you drag the band with a finger (lower = finer) |
 | `SHOW_UNFOUND_STATIONS` | false | `true` shows every station on the dial from the start (easy mode) |
 | `TUNE_SETTLE_MS` | 380 | how long the needle rests on a station before connecting |
 | `STATIC_LEVEL`, `CROSSFADE_MS` | 0.22, 1400 | static loudness and static→broadcast fade |

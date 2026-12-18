@@ -1,7 +1,7 @@
 // The vintage radio tuner. Owns the needle/knob UI and drives the audio engine.
 import { CONFIG } from './config.js';
 import { audio } from './audio.js';
-import { h, esc } from './ui.js';
+import { h, esc, icon } from './ui.js';
 import { canonGenres, GENRE_LABEL, cap } from './sets.js';
 
 const F_MIN = 87.5, F_MAX = 108.0;
@@ -21,7 +21,7 @@ export class Tuner {
    * @param o { stations, freqs, lock: {uuid:sec}, dead: {uuid:true}, stamped: Set(uuid), collected: Set(uuid),
    *            scanner, explorer, onStamp(station), onTuned(station|null), onChange() }
    */
-  constructor(root, o) {
+  constructor(o) {
     this.o = o;
     this.active = true;
     this.f = o.startFreq || F_MIN + 0.3;
@@ -30,7 +30,7 @@ export class Tuner {
     this.settle = null;
     this._lastT = performance.now();
     this._lastMedia = 0;
-    this._build(root);
+    this._build();
     this._unsub = audio.on(ev => this._onAudio(ev));
     this._loop = setInterval(() => this._tick(), 200);
     this._raf = 0;
@@ -43,7 +43,7 @@ export class Tuner {
     cancelAnimationFrame(this._anim);
     this._unsub();
     window.removeEventListener('keydown', this._key);
-    this.root.remove();
+    for (const el of [this.band, this.display, this.deck, this.presets]) el.remove();
   }
 
   /** Hidden (map screen) tuners keep any live stream playing but drop the static. */
@@ -61,59 +61,61 @@ export class Tuner {
   _replayActive() { return audio.station && !this.o.stations.includes(audio.station) && audio.status !== 'idle'; }
 
   // ── DOM ────────────────────────────────────────────────────
-  _build(root) {
+  // The tuner hands out four parts that the page places itself: the band (the long frequency scale),
+  // the display, the deck (knob, stamp and buttons) and the presets (this country's dial slots).
+  _build() {
     const o = this.o;
     this.needle = h('div.needle');
-    this.scale = h('div.scale', { tabindex: 0, 'aria-label': 'Frequency dial' });
+    this.scale = h('div.scale', { tabindex: 0, 'aria-label': 'Frequency band: drag to tune' });
     for (let f = 88; f <= 108; f += 0.5) {
       const major = f % 2 === 0;
-      this.scale.append(h('div.tick' + (major ? '.major' : ''), { style: { left: this._pct(f) + '%' } }, major ? h('span', String(f)) : null));
+      this.scale.append(h('div.tick' + (major ? '.major' : ''), { style: { '--p': this._pct(f) + '%' } }, major ? h('span', String(f)) : null));
     }
     this.markers = o.stations.map((st, i) => {
-      const m = h('div.marker', { style: { left: this._pct(o.freqs[i]) + '%' }, title: '' },
-        h('div.marker-notch'), h('div.marker-tags'));
+      const m = h('div.marker', { style: { '--p': this._pct(o.freqs[i]) + '%' } }, h('div.marker-notch'), h('div.marker-tags'));
       this.scale.append(m);
       return m;
     });
-    this.scale.append(this.needle, h('div.mhz', 'MHz'));
+    this.scale.append(this.needle);
+    this.band = h('div.band', this.scale);
 
-    this.lamp = h('div.lamp');
-    this.freqLabel = h('div.freq');
+    this.lamp = h('span.lamp');
+    this.lampText = h('span.lamp-text');
+    this.freqLabel = h('span.freq-num');
     this.dispName = h('div.disp-name');
     this.dispMeta = h('div.disp-meta');
     this.dispTags = h('div.disp-tags');
     this.dispNote = h('div.disp-note');
     this.retry = h('button.linkish', { on: { click: () => this._retry() } }, 'try again');
     this.foundLabel = h('span.found-count');
-    this.display = h('div.display', h('div.disp-top', this.lamp, this.foundLabel, this.freqLabel), this.dispName, this.dispMeta, this.dispTags, this.dispNote);
-
-    // analog signal gauge
-    this.gaugeNeedle = h('div.gauge-needle');
-    const gauge = h('div.gauge', h('div.gauge-face', h('div.gauge-arc'), h('span.g-lo', 'S'), h('span.g-hi', '9+'), this.gaugeNeedle, h('div.gauge-hub')), h('div.gauge-label', 'SIGNAL'));
-
-    this.lockFill = h('div.lock-fill');
-    this.lockText = h('div.lock-text', 'SIGNAL LOCK');
-    const lock = h('div.lock', h('div.lock-bar', this.lockFill), this.lockText);
+    this.sigSegs = Array.from({ length: 14 }, () => h('i'));
+    this.lockSegs = Array.from({ length: 15 }, () => h('i'));
+    this.lockText = h('span.lock-text');
+    this.lockSec = h('span');
+    this.display = h('div.display',
+      h('div.disp-top', h('span.onair', this.lamp, this.lampText), this.foundLabel),
+      h('div.freq', this.freqLabel, h('span.freq-unit', 'MHz')),
+      this.dispName, this.dispMeta, this.dispTags, this.dispNote,
+      h('div.meters',
+        h('div.meter', h('div.meter-head', h('span', 'Signal')), h('div.segs.sig', this.sigSegs)),
+        h('div.meter', h('div.meter-head', this.lockText, this.lockSec), h('div.segs.lock', this.lockSegs))));
 
     this.knob = h('div.knob', { tabindex: 0, 'aria-label': 'Tuning knob: drag or scroll' }, h('div.knob-grip'), h('div.knob-dot'));
-    this.favBtn = h('button.btn.ghost.seek.fav-btn', { title: 'Favorite this station', on: { click: () => { const st = this.target; if (st) { this.o.onFav(st); this._render(); } } } }, '♡');
-    this.songBtn = h('button.btn.ghost.seek', { title: 'What\'s this song? Log the moment', on: { click: () => { const st = this.target; if (st) this.o.onSong(st); } } }, '🎵');
-    this.stampBtn = h('button.btn.stamp-btn', { disabled: true, on: { click: () => this._stamp() } }, '🖃 Stamp it');
-    this.seekBtns = [];
-    const seekL = h('button.btn.ghost.seek', { title: 'Previous found station ( [ )', on: { click: () => this.seek(-1) } }, '◀◀');
-    const seekR = h('button.btn.ghost.seek', { title: 'Next found station ( ] )', on: { click: () => this.seek(1) } }, '▶▶');
-
+    this.favBtn = h('button.btn.icon.fav-btn', { title: 'Favorite this station', 'aria-label': 'Favorite this station', on: { click: () => { const st = this.target; if (st) { this.o.onFav(st); this._render(); } } } }, icon('heart'));
+    this.songBtn = h('button.btn.icon', { title: 'What\'s this song? Log the moment', 'aria-label': 'What\'s this song?', on: { click: () => { const st = this.target; if (st) this.o.onSong(st); } } }, icon('note'));
+    this.stampBtn = h('button.btn.stamp-btn', { disabled: true, on: { click: () => this._stamp() } }, h('span.stamp-label', 'Stamp'), this.stampSub = h('span.stamp-sub'));
+    const seekL = h('button.btn.icon.seek', { title: 'Previous found station ( [ )', 'aria-label': 'Previous found station', on: { click: () => this.seek(-1) } }, icon('prev'));
+    const seekR = h('button.btn.icon.seek', { title: 'Next found station ( ] )', 'aria-label': 'Next found station', on: { click: () => this.seek(1) } }, icon('next'));
     this.seekBtns = [seekL, seekR];
-    this.root = h('div.radio',
-      h('div.radio-top', h('div.dial-window', this.scale), h('div.speaker')),
-      h('div.radio-face',
-        h('div.face-left', this.display),
-        h('div.face-mid', gauge, lock),
-        h('div.face-right', this.knob, h('div.knob-label', 'TUNING'))),
-      h('div.radio-controls', seekL, this.favBtn, this.stampBtn, this.songBtn, seekR),
-      h('div.radio-hint', 'Stations are hidden: turn the knob slowly (drag, scroll or ← →) and listen. The static thins and a whistle rises as you get close. Fine-tune until the needle swings right to lock the signal. ◀◀ ▶▶ hop between stations you\'ve found.'),
-    );
-    root.append(this.root);
+    this.deck = h('div.deck',
+      h('div.knob-wrap', this.knob, h('div.knob-label', 'Tuning')),
+      this.stampBtn,
+      h('div.deck-btns', seekL, this.favBtn, this.songBtn, seekR),
+      h('p.deck-hint', 'Stations are hidden. Turn slowly and listen: the static thins and a whistle rises as you get close. Hold the needle on a station until the lock fills, then stamp it.'));
+
+    this.presetEls = o.stations.map((st, i) => h('button.preset', { on: { click: () => this.seekTo(i) } }));
+    this.presets = h('div.presets', h('div.presets-head', h('span', 'On this dial'), this.presetCount = h('span')), h('div.preset-list', this.presetEls));
+
     this._bindInput();
   }
 
@@ -145,12 +147,27 @@ export class Tuner {
     const wheel = e => { e.preventDefault(); audio.unlock(); this.setFreq(this.f + (e.deltaY > 0 ? 1 : -1) * (e.shiftKey ? 0.5 : 0.1)); };
     this.knob.addEventListener('wheel', wheel, { passive: false });
     this.scale.addEventListener('wheel', wheel, { passive: false });
-    // dial window: click / drag the needle directly
-    let sdrag = false;
-    const toF = e => { const r = this.scale.getBoundingClientRect(); return F_MIN + (e.clientX - r.left) / r.width * (F_MAX - F_MIN); };
-    this.scale.addEventListener('pointerdown', e => { unblock(); sdrag = true; this.scale.setPointerCapture(e.pointerId); this.setFreq(toF(e)); });
-    this.scale.addEventListener('pointermove', e => { if (sdrag) this.setFreq(toF(e)); });
-    this.scale.addEventListener('pointerup', () => { sdrag = false; });
+    // the band: mouse drags put the needle under the pointer; finger drags move it more finely
+    // (relative, like pulling a tape). The band can stand upright on phones.
+    let sdrag = null;
+    const geo = () => { const r = this.scale.getBoundingClientRect(); const v = r.height > r.width; return { v, len: v ? r.height : r.width, a: v ? r.top : r.left }; };
+    const pos = e => { const g = geo(); return (g.v ? e.clientY : e.clientX) - g.a; };
+    const toF = e => { const g = geo(); return F_MIN + pos(e) / g.len * (F_MAX - F_MIN); };
+    this.scale.addEventListener('pointerdown', e => {
+      unblock();
+      this.scale.setPointerCapture(e.pointerId);
+      sdrag = { touch: e.pointerType !== 'mouse', p: pos(e), f: this.f };
+      if (!sdrag.touch) this.setFreq(toF(e));
+    });
+    this.scale.addEventListener('pointermove', e => {
+      if (!sdrag) return;
+      if (!sdrag.touch) return this.setFreq(toF(e));
+      const g = geo();
+      this.setFreq(sdrag.f + (pos(e) - sdrag.p) / g.len * (F_MAX - F_MIN) * (CONFIG.TOUCH_BAND_SPEED || 0.45));
+    });
+    const sEnd = () => { sdrag = null; };
+    this.scale.addEventListener('pointerup', sEnd);
+    this.scale.addEventListener('pointercancel', sEnd);
     this._key = e => {
       if (!this.active || e.target.closest && e.target.closest('input, textarea') || document.querySelector('.modal-back')) return;
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { audio.unlock(); e.preventDefault(); this.setFreq(this.f + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 0.5 : 0.1)); }
@@ -175,7 +192,18 @@ export class Tuner {
     if (!fs.length) { this._flash = 'No stations found yet. Turn the dial slowly and listen for the whistle.'; this._render(); return; }
     let next = dir > 0 ? fs.find(x => x.f > this.f + 0.05) : [...fs].reverse().find(x => x.f < this.f - 0.05);
     if (!next) next = dir > 0 ? fs[0] : fs[fs.length - 1];
-    const from = this.f, to = next.f, t0 = performance.now(), dur = 300 + Math.abs(to - from) * 55;
+    this._glide(next.f);
+  }
+
+  /** Glide to one of this dial's stations (only ones you've already found). */
+  seekTo(i) {
+    const st = this.o.stations[i];
+    if (!st || !this._isFound(st)) return;
+    audio.unlock();
+    this._glide(this.o.freqs[i]);
+  }
+  _glide(to) {
+    const from = this.f, t0 = performance.now(), dur = 300 + Math.abs(to - from) * 55;
     cancelAnimationFrame(this._anim);
     const step = () => {
       const k = Math.min(1, (performance.now() - t0) / dur), e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
@@ -260,7 +288,7 @@ export class Tuner {
   _retry() {
     const st = this.target; if (!st) return;
     delete this.o.dead[st.uuid];
-    this.markers[this.o.stations.indexOf(st)].classList.remove('dead');
+    
     this._open(st);
     this._render();
   }
@@ -309,9 +337,9 @@ export class Tuner {
   // ── render ─────────────────────────────────────────────────
   _render() {
     const o = this.o, st = this.target, i = st ? o.stations.indexOf(st) : -1;
-    this.needle.style.left = this._pct(this.f) + '%';
+    this.needle.style.setProperty('--p', this._pct(this.f) + '%');
     this.knob.style.setProperty('--rot', ((this.f - F_MIN) * 120) + 'deg');
-    this.freqLabel.textContent = this.f.toFixed(1) + ' MHz';
+    this.freqLabel.textContent = this.f.toFixed(1);
     this.markers.forEach((m, j) => {
       const s = o.stations[j];
       m.classList.toggle('dead', !!o.dead[s.uuid]);
@@ -322,67 +350,84 @@ export class Tuner {
       m.classList.toggle('ghost', !found && o.scanner);
       const tags = m.querySelector('.marker-tags');
       const g = canonGenres(s.tags);
-      const txt = o.scanner || (found && o.stamped.has(s.uuid)) ? (g.length ? g.slice(0, 2).map(x => GENRE_LABEL[x]).join(' · ') : (s.tags[0] || '—')) : '';
+      const txt = o.scanner || found ? (g.length ? GENRE_LABEL[g[0]] : (s.tags[0] || '')) : '';
       if (tags.textContent !== txt) tags.textContent = txt;
     });
 
     const status = st && this.tuned === st ? audio.status : (st && o.dead[st.uuid] ? 'dead' : (st ? 'connecting' : 'static'));
     this.lamp.className = 'lamp ' + status;
-    const name = st ? (o.explorer ? `Mystery station №${i + 1}` : st.name) : '';
+    this.lampText.textContent = { live: 'Live', buffering: 'Buffering', connecting: 'Tuning', dead: 'Off air', lost: 'Lost', blocked: 'Paused', static: 'Static' }[status] || 'Static';
+    const name = st ? (o.explorer ? `Mystery station ${i + 1}` : st.name) : '';
     const meta = st ? [o.explorer ? null : st.state, o.explorer ? null : st.languages.map(cap).join(', '), st.codec && `${st.codec}${st.bitrate ? ' ' + st.bitrate + 'k' : ''}`].filter(Boolean).join(' · ') : '';
     let note = '';
     this.display.className = 'display ' + status;
     if (!st) {
-      this.dispName.textContent = '· · · static · · ·';
-      this.dispMeta.textContent = this._flash || (this.hint > 0.6 ? 'Something is very close… turn slowly' : this.hint > 0.25 ? 'A faint carrier wave… warmer' : 'Turn the dial to search the band');
+      this.dispName.textContent = 'Static';
+      this.dispMeta.textContent = this._flash || (this.hint > 0.6 ? 'Something is very close. Turn slowly.' : this.hint > 0.25 ? 'A faint carrier wave. Warmer.' : 'Turn the dial to search the band');
     } else if (status === 'dead' || status === 'lost') {
       this.dispName.textContent = status === 'lost' ? 'Signal lost' : 'Dead signal';
       this.dispMeta.textContent = name;
       note = 'Nothing reaches us on this frequency right now. No harm done.';
     } else if (status === 'connecting') {
       this.dispName.textContent = name;
-      this.dispMeta.textContent = this._retrying === st ? 'Faint signal… trying again' : 'Tuning in…';
+      this.dispMeta.textContent = this._retrying === st ? 'Faint signal, trying again…' : 'Tuning in…';
     } else if (status === 'blocked') {
       this.dispName.textContent = name;
-      this.dispMeta.textContent = 'Tap the knob to let your browser play it';
+      this.dispMeta.textContent = 'Tap the band or knob to let your browser play it';
     } else {
       this.dispName.textContent = name;
       this.dispMeta.textContent = meta + (status === 'buffering' ? ' · buffering…' : '');
     }
-    // faint genre tags while tuned
     const showTags = st && (status === 'live' || status === 'buffering' || o.scanner);
-    const tagHtml = showTags ? st.tags.slice(0, 6).map(t => `<span>${esc(t)}</span>`).join('') : '';
+    const tagHtml = showTags ? st.tags.slice(0, 4).map(t => `<span>${esc(t)}</span>`).join('') : '';
     if (this.dispTags._h !== tagHtml) { this.dispTags.innerHTML = tagHtml; this.dispTags._h = tagHtml; }
-    if (st && this._justFound === st && (status === 'live' || status === 'connecting')) note = note || '✦ New signal found!';
-    if (st && this._swapped === st && (status === 'live' || status === 'connecting' || status === 'static')) note = '📡 The last station went off the air. Another drifted onto this frequency…';
+    if (st && this._justFound === st && (status === 'live' || status === 'connecting')) note = note || 'New signal found';
+    if (st && this._swapped === st && (status === 'live' || status === 'connecting' || status === 'static')) note = 'The last station went off the air. Another drifted onto this frequency.';
     this.dispNote.textContent = note;
-    const nFound = o.stations.filter(s => o.found[s.uuid]).length;
-    this.foundLabel.textContent = `${nFound}/${o.stations.length} found`;
-    this.seekBtns.forEach(b => { b.disabled = nFound === 0 && !CONFIG.SHOW_UNFOUND_STATIONS; });
     if ((status === 'dead' || status === 'lost') && !this.dispNote.contains(this.retry)) this.dispNote.append(' ', this.retry);
+    const nFound = o.stations.filter(s => o.found[s.uuid]).length;
+    this.foundLabel.textContent = `${nFound} / ${o.stations.length} found`;
+    this.seekBtns.forEach(b => { b.disabled = nFound === 0 && !CONFIG.SHOW_UNFOUND_STATIONS; });
 
-    // signal gauge
-    const sig = !st ? this.hint * 0.3 : status === 'live' ? this.closeness : status === 'buffering' ? this.closeness * 0.5 : 0.3 + this.closeness * 0.2;
-    const wobble = (Math.random() - 0.5) * (status === 'live' ? 4 : 10);
-    this.gaugeNeedle.style.transform = `rotate(${-50 + sig * 100 + wobble}deg)`;
+    // signal meter (a little flicker while live, like a real one)
+    const sig = !st ? this.hint * 0.3 : status === 'live' ? this.closeness : status === 'buffering' ? this.closeness * 0.5 : 0.15 + this.closeness * 0.2;
+    const lit = Math.round(Math.max(0, Math.min(1, sig + (status === 'live' ? (Math.random() - 0.5) * 0.06 : 0))) * this.sigSegs.length);
+    this.sigSegs.forEach((e, j) => e.classList.toggle('on', j < lit));
 
     // lock meter
     const sec = st ? (o.lock[st.uuid] || 0) : 0;
     const k = Math.min(1, sec / CONFIG.LOCK_SECONDS);
-    this.lockFill.style.width = (k * 100) + '%';
+    const litL = Math.floor(k * this.lockSegs.length + 1e-6);
+    this.lockSegs.forEach((e, j) => { e.classList.toggle('on', j < litL); e.classList.toggle('edge', j === litL && k < 1 && status === 'live'); });
     const stamped = st && o.stamped.has(st.uuid);
     const owned = st && !stamped && o.collected.has(st.uuid);
-    this.lockText.textContent = !st ? 'SIGNAL LOCK' : stamped ? '✓ STAMPED' : owned ? 'ALREADY IN PASSPORT' : k >= 1 ? 'LOCKED'
-      : (status === 'live' && this.closeness < CONFIG.LOCK_MIN_SIGNAL) ? 'WEAK SIGNAL · FINE-TUNE TO LOCK' : `SIGNAL LOCK · ${Math.ceil(CONFIG.LOCK_SECONDS - sec)}s`;
-    this.root.classList.toggle('locked', k >= 1 && !stamped && !owned);
+    const weak = status === 'live' && this.closeness < CONFIG.LOCK_MIN_SIGNAL;
+    this.lockText.textContent = !st ? 'Lock' : stamped ? 'Stamped' : owned ? 'Already in passport' : k >= 1 ? 'Locked' : weak ? 'Weak: fine-tune' : 'Lock';
+    this.lockSec.textContent = st && !stamped && !owned && k < 1 ? `${Math.floor(sec)} / ${CONFIG.LOCK_SECONDS} s` : '';
     const can = st && k >= 1 && !stamped && !owned && !o.dead[st.uuid];
+    this.deck.classList.toggle('locked', !!can);
     this.stampBtn.disabled = !can;
+    this.stampBtn.firstChild.textContent = stamped ? 'Stamped' : owned ? 'In passport' : 'Stamp';
+    this.stampSub.textContent = can || stamped || owned || !st || o.dead[st.uuid] ? '' : `${Math.ceil(CONFIG.LOCK_SECONDS - sec)} s`;
     const playing = st && this.tuned === st && (status === 'live' || status === 'buffering');
     this.songBtn.disabled = !playing;
     this.favBtn.disabled = !playing || o.explorer;
     const fav = st && o.isFav(st);
-    this.favBtn.textContent = fav ? '♥' : '♡';
     this.favBtn.classList.toggle('on', !!fav);
-    this.stampBtn.textContent = stamped ? '✓ Stamped' : owned ? 'In passport' : '🖃 Stamp it';
+
+    // presets
+    this.presetCount.textContent = `${nFound} / ${o.stations.length}`;
+    o.stations.forEach((s, j) => {
+      const el = this.presetEls[j], found = this._isFound(s);
+      const state = o.dead[s.uuid] ? 'Off air' : o.stamped.has(s.uuid) ? 'Stamped' : o.collected.has(s.uuid) ? 'In passport' : j === i ? 'Tuned' : '';
+      const label = found ? (o.explorer ? `Mystery ${j + 1}` : s.name) : 'Not found yet';
+      const key = [found, label, state, j === i].join('|');
+      if (el._k === key) return;
+      el._k = key;
+      el.disabled = !found;
+      el.className = 'preset' + (found ? '' : ' unfound') + (j === i ? ' on' : '') + (o.stamped.has(s.uuid) ? ' stamped' : '') + (o.dead[s.uuid] ? ' dead' : '');
+      el.innerHTML = '';
+      el.append(h('span.p-freq', found ? o.freqs[j].toFixed(1) : '— —'), h('span.p-name', label), h('span.p-state', state));
+    });
   }
 }
