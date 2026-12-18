@@ -56,14 +56,39 @@ public holiday today.
 station names are hidden, and you guess the country on the map. A right guess earns 90 / 60 / 30 bonus
 miles on the 1st / 2nd / 3rd try. After three misses the country is revealed and you can still stamp.
 
+**Favourites & song log.** Tap ♡ on the radio (while a station plays), next to a country's name, on
+a postcard's station, or beside its artwork. Everything lands on the **♥ Favourites** pages of your
+passport: stations play from there any time, artworks open with their full notes, and places jump back
+to the map. Heard a song you love? Press **🎵** on the radio: the station and exact time go into your
+**Song log**, with tips for finding the title. Browsers can't read another site's stream audio, and
+there's no free keyless recognition service, so the game can't identify songs itself. The tips point
+you to your phone's recogniser, the station's own "now playing" page, and its playlist history.
+
+**Stations per visit.** Each country has a pool (often hundreds of stations). Every visit draws a fresh
+set of 8 for the dial (Wider Dial adds up to 4), preferring ones you haven't stamped yet. Going back
+gives you new channels. On the https website the browser can't play plain-http streams, so these are
+left out. That shrinks the pool, not the dial: only very small countries end up with fewer than 8.
+
+Click the **✦ miles** counter to open Duty Free.
+
 **Keys:** `M` mute · `←` `→` tune · `[` `]` seek · `Esc` close · `←` `→` flip album pages.
 
 ## Back up your passport
 
-Progress saves automatically in this browser's `localStorage`.
-Open **⚙ Settings → 💾 Export passport** to download `radio-passport-YYYY-MM-DD.json`, and use
-**📥 Import passport** to load it again (in any browser or on any computer). Export now and then.
-Clearing browser data erases the localStorage copy.
+Progress saves automatically, after every action, in this browser's `localStorage` (not cookies).
+It stays when you close the tab or restart the computer, and the game asks the browser to mark the
+storage as persistent. **You don't need to export to keep playing.** Exporting is a backup for the
+cases where the browser copy is lost or out of reach:
+
+- you clear browsing data or "site data" for the page;
+- you play in a private / incognito window, which is wiped when it closes;
+- you switch browsers or devices, which each keep their own save;
+- you switch copies: the GitHub Pages site and the downloaded `index.html` are different sites to
+  the browser, so each keeps its own save.
+
+**⚙ Settings → 💾 Export passport** downloads `radio-passport-YYYY-MM-DD.json`, and
+**📥 Import passport** loads it again (in any browser or on any computer). Settings shows when you last
+exported. After 5+ new stamps and 14 days without a backup, the game gives you a gentle reminder.
 
 ## Tuning knobs
 
@@ -72,7 +97,8 @@ All in **`js/config.js`**. Edit it and reload the page; no rebuild needed:
 | Knob | Default | What it does |
 |---|---|---|
 | `BASE_TICKETS` | 5 | tickets per trip before upgrades |
-| `BASE_STATIONS_PER_DIAL` | 6 | stations on each dial before upgrades |
+| `BASE_STATIONS_PER_DIAL` | 8 | stations on each dial before upgrades |
+| `BACKUP_REMINDER_DAYS` | 14 | days since the last export before a backup reminder (after 5+ new stamps) |
 | `LOCK_SECONDS` | 30 | seconds of live audio before you can stamp |
 | `DEAD_STREAM_SECONDS` | 6 | how long a stream may take to start before it's a dead signal |
 | `CAPTURE_BY_RARITY` | 0.3 / 0.22 / 0.16 / 0.12 | MHz either side of a station where you hear it (common → legendary). Bigger = easier |

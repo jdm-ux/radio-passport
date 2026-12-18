@@ -5,7 +5,7 @@
 const CONFIG = {
   // Trips
   BASE_TICKETS: 5,            // tickets per trip before upgrades
-  BASE_STATIONS_PER_DIAL: 6,  // stations on the dial before upgrades
+  BASE_STATIONS_PER_DIAL: 8,  // stations on the dial before upgrades (each visit draws a fresh set)
 
   // Tuner
   LOCK_SECONDS: 30,           // seconds of live audio needed before you can stamp
@@ -28,6 +28,7 @@ const CONFIG = {
   BONUS_NEW_GENRE_CAP: 40,
   BONUS_DAILY_COUNTRY: 100,   // first stamp in today's featured country
   BONUS_HOLIDAY: 40,          // stamp while the country is on a public holiday
+  BACKUP_REMINDER_DAYS: 14,   // gentle "export a backup" reminder after this many days (and some new stamps)
   BONUS_EXPLORER_GUESS: [90, 60, 30], // explorer mode: bonus for a correct 1st / 2nd / 3rd guess
 
   // Rarity thresholds, scored as votes + clickcount (lower = rarer)

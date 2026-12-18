@@ -8,6 +8,16 @@ import { byCC } from './map.js';
 
 const RARITY_MARK = { common: '●', uncommon: '◆', rare: '★', legendary: '✶' };
 
+/** ♥ toggle. itemFn builds the saved record (see app.fav in main.js). */
+export function heart(kind, itemFn, label = '') {
+  const app = window.radioPassport;
+  const b = h('button.heart', { type: 'button' });
+  const paint = on => { b.textContent = (on ? '♥' : '♡') + (label ? ' ' + label : ''); b.classList.toggle('on', on); b.title = on ? 'Remove from favourites' : 'Add to favourites'; };
+  paint(app && app.fav.has(kind, itemFn().id));
+  b.addEventListener('click', e => { e.stopPropagation(); paint(app.fav.toggle(kind, itemFn())); });
+  return b;
+}
+
 export function momentLine(p) {
   const bits = [];
   if (p.localLabel) bits.push(`Heard ${p.localLabel} local`);
@@ -82,7 +92,7 @@ export function artWhy(p) {
   }[w.kind] || '';
 }
 
-function artInfoPanel(p) {
+export function artInfoPanel(p) {
   const a = p.art;
   const row = (k, v) => v ? h('div.ai-row', h('span', k), h('b', v)) : null;
   return h('div.art-info',
@@ -107,7 +117,8 @@ export function renderPostcardFull(p, { animateStamp = false } = {}) {
   } } }, 'ⓘ About this artwork') : null;
   const art = h('div.pf-front', artBlock(p),
     p.art ? h('div.art-caption', h('div', h('i', p.art.title || 'Untitled'), p.art.artist ? `, ${p.art.artist}` : '', p.art.date ? ` (${p.art.date})` : ''),
-      h('div.cap-row', h('a', { href: p.art.link, target: '_blank', rel: 'noopener' }, p.art.source), toggle))
+      h('div.cap-row', h('a', { href: p.art.link, target: '_blank', rel: 'noopener' }, p.art.source),
+        h('span.cap-btns', heart('art', () => ({ id: p.id, art: p.art, cc: p.cc, country: p.country, station: p.name, name: p.art.title })), toggle)))
       : h('div.art-caption', 'No public-domain artwork found for this postcard.'));
   const stamp = stampEl(p, { big: true });
   if (animateStamp) { stamp.classList.add('thunk'); setTimeout(() => audio.thunk && audio.thunk(), 520); }
@@ -122,6 +133,7 @@ export function renderPostcardFull(p, { animateStamp = false } = {}) {
     h('div.pf-tags', (p.genres || []).map(g => h('span.tag', GENRE_LABEL[g] || g)), (p.languages || []).map(l => h('span.tag.lang', cap(l)))),
     h('div.pf-actions',
       h('button.btn', { on: { click: () => app && app.replay(p) } }, '▶ Play live'),
+      heart('stations', () => ({ id: p.uuid, name: p.name, url: p.url, cc: p.cc, state: p.state, homepage: p.homepage || '' }), 'Favourite'),
       p.homepage ? h('a.btn.ghost', { href: p.homepage, target: '_blank', rel: 'noopener' }, 'Station website') : null,
       h('span.dim.small', `✦ ${p.miles} mi`)),
   );
@@ -147,7 +159,7 @@ export function openAlbum() {
   const next = h('button.btn.ghost', { on: { click: () => go(1) } }, '▶');
   const firstOf = kind => pages.findIndex(p => p.kind === kind);
   const tabs = h('div.album-tabs',
-    [['id', '🪪 Identity'], ['sets', '🧩 Sets'], ['cards', '🖼 Postcards']].map(([k, label]) =>
+    [['id', '🪪 Identity'], ['sets', '🧩 Sets'], ['cards', '🖼 Postcards'], ['favs', '♥ Favourites']].map(([k, label]) =>
       h('button.tab', { on: { click: () => { const i = firstOf(k); if (i >= 0) jump(i); } } }, label)));
   const cover = COVERS[S.cosmetics.cover];
   const wrap = h('div.album', { style: { '--cover': cover.color, '--cover-accent': cover.accent } }, tabs, book, h('div.album-nav', prev, pageNo, next));
@@ -161,7 +173,7 @@ export function openAlbum() {
     if (!single()) right.append(pages[idx + 1] ? pages[idx + 1].render() : blank());
     pageNo.textContent = single() ? `${idx + 1} / ${pages.length}` : `${idx + 1}–${Math.min(idx + 2, pages.length)} / ${pages.length}`;
     prev.disabled = idx === 0; next.disabled = idx + step >= pages.length;
-    tabs.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('on', pages[idx] && pages[idx].kind === ['id', 'sets', 'cards'][i]));
+    tabs.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('on', pages[idx] && pages[idx].kind === ['id', 'sets', 'cards', 'favs'][i]));
   };
   const go = dir => {
     const step = single() ? 1 : 2, n = idx + dir * step;
@@ -202,7 +214,56 @@ function buildPages(S) {
     const chunk = cards.slice(i, i + 4);
     pages.push({ kind: 'cards', render: () => h('div.page-inner', h('h2.page-title', 'Postcards', h('span.dim', ` · ${S.postcards.length - i} to ${S.postcards.length - i - chunk.length + 1}`)), h('div.pc-grid', chunk.map(p => postcardCard(p)))) });
   }
+  pages.push({ kind: 'favs', render: () => favStationsPage(S) });
+  pages.push({ kind: 'favs', render: () => favArtPage(S) });
+  pages.push({ kind: 'favs', render: () => favPlacesPage(S) });
+  pages.push({ kind: 'favs', render: () => songLogPage(S) });
   return pages;
+}
+
+// ── favourites pages ─────────────────────────────────────────
+const empty = t => h('p.dim.center.empty-small', t);
+function favStationsPage(S) {
+  const app = window.radioPassport;
+  const L = S.favorites.stations;
+  return h('div.page-inner', h('h2.page-title', '♥ Favourite stations'),
+    L.length ? h('div.fav-list', L.map(st => h('div.fav-row',
+      flag(st.cc, 28, (byCC[st.cc] || {}).flag),
+      h('div.fav-text', h('b', st.name), h('div.dim.small', [st.state, (byCC[st.cc] || {}).name].filter(Boolean).join(', '))),
+      h('button.btn.small-btn', { on: { click: () => app.replay(st) } }, '▶ Play'),
+      heart('stations', () => st))))
+      : empty('Tap ♡ on the radio while a station plays, or on a postcard, to keep it here. They stay playable any time.'));
+}
+function favArtPage(S) {
+  const L = S.favorites.art;
+  return h('div.page-inner', h('h2.page-title', '♥ Favourite artworks'),
+    L.length ? h('div.fav-art-grid', L.map(f => h('button.fav-art', { title: f.art.title, on: { click: () => openArtwork(f) } },
+      h('div.fav-art-img', artBlock(f)), h('div.fav-art-title', f.art.title || 'Untitled'), h('div.dim.small', f.country))))
+      : empty('Tap ♡ next to an artwork on a postcard to hang it here.'));
+}
+function favPlacesPage(S) {
+  const app = window.radioPassport;
+  const L = S.favorites.places;
+  const n = cc => S.postcards.filter(p => p.cc === cc).length;
+  return h('div.page-inner', h('h2.page-title', '♥ Favourite places'),
+    L.length ? h('div.fav-list', L.map(pl => h('div.fav-row',
+      flag(pl.id, 28, (byCC[pl.id] || {}).flag), h('div.fav-text', h('b', pl.name), h('div.dim.small', `${n(pl.id)} stamp${n(pl.id) === 1 ? '' : 's'}`)),
+      h('button.btn.ghost.small-btn', { on: { click: e => { e.target.closest('.modal').querySelector('.modal-x').click(); app.showPlace(pl.id); } } }, '🗺 On the map'),
+      heart('places', () => pl))))
+      : empty('Tap ♡ next to a country\'s name (on the map or the radio screen) to keep it here.'));
+}
+function songLogPage(S) {
+  const app = window.radioPassport;
+  const L = S.songLog;
+  return h('div.page-inner', h('h2.page-title', '🎵 Song log'),
+    L.length ? h('div.fav-list', L.map(e => h('button.fav-row.song-row', { on: { click: () => app.openSongEntry(e) } },
+      flag(e.cc, 28, (byCC[e.cc] || {}).flag),
+      h('div.fav-text', h('b', e.name), h('div.dim.small', new Date(e.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + (e.note ? ` · “${e.note.slice(0, 50)}”` : ''))),
+      h('span.dim', '›'))))
+      : empty('Hear something great? Press 🎵 on the radio to log the moment and get tips for finding the song.'));
+}
+function openArtwork(f) {
+  modal(h('div.art-modal', h('div.art-modal-img', artBlock(f)), artInfoPanel(f)), { cls: 'art-view' });
 }
 
 function idPage(S) {

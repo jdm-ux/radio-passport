@@ -96,6 +96,8 @@ export class Tuner {
     const lock = h('div.lock', h('div.lock-bar', this.lockFill), this.lockText);
 
     this.knob = h('div.knob', { tabindex: 0, 'aria-label': 'Tuning knob: drag or scroll' }, h('div.knob-grip'), h('div.knob-dot'));
+    this.favBtn = h('button.btn.ghost.seek.fav-btn', { title: 'Favourite this station', on: { click: () => { const st = this.target; if (st) { this.o.onFav(st); this._render(); } } } }, '♡');
+    this.songBtn = h('button.btn.ghost.seek', { title: 'What\'s this song? Log the moment', on: { click: () => { const st = this.target; if (st) this.o.onSong(st); } } }, '🎵');
     this.stampBtn = h('button.btn.stamp-btn', { disabled: true, on: { click: () => this._stamp() } }, '🖃 Stamp it');
     this.seekBtns = [];
     const seekL = h('button.btn.ghost.seek', { title: 'Previous found station ( [ )', on: { click: () => this.seek(-1) } }, '◀◀');
@@ -108,7 +110,7 @@ export class Tuner {
         h('div.face-left', this.display),
         h('div.face-mid', gauge, lock),
         h('div.face-right', this.knob, h('div.knob-label', 'TUNING'))),
-      h('div.radio-controls', seekL, this.stampBtn, seekR),
+      h('div.radio-controls', seekL, this.favBtn, this.stampBtn, this.songBtn, seekR),
       h('div.radio-hint', 'Stations are hidden: turn the knob slowly (drag, scroll or ← →) and listen. The static thins and a whistle rises as you get close. Fine-tune until the needle swings right to lock the signal. ◀◀ ▶▶ hop between stations you\'ve found.'),
     );
     root.append(this.root);
@@ -354,6 +356,12 @@ export class Tuner {
     this.root.classList.toggle('locked', k >= 1 && !stamped && !owned);
     const can = st && k >= 1 && !stamped && !owned && !o.dead[st.uuid];
     this.stampBtn.disabled = !can;
+    const playing = st && this.tuned === st && (status === 'live' || status === 'buffering');
+    this.songBtn.disabled = !playing;
+    this.favBtn.disabled = !playing || o.explorer;
+    const fav = st && o.isFav(st);
+    this.favBtn.textContent = fav ? '♥' : '♡';
+    this.favBtn.classList.toggle('on', !!fav);
     this.stampBtn.textContent = stamped ? '✓ Stamped' : owned ? 'In passport' : '🖃 Stamp it';
   }
 }

@@ -7,7 +7,7 @@ import { WorldMap, byCC, isNightAt } from './map.js';
 import { Tuner, assignFrequencies } from './tuner.js';
 import { SETS, setProgress, newlyCompleted, canonGenres, canonLanguages, GENRE_LABEL, cap } from './sets.js';
 import { h, $, fmt, flag, toast, modal, confirmBox, todayStr, hashStr } from './ui.js';
-import { openAlbum, postcardCard, renderPostcardFull } from './album.js';
+import { openAlbum, postcardCard, renderPostcardFull, heart } from './album.js';
 import { COUNTRIES } from './worlddata.js';
 
 let S = store.getState();
@@ -38,7 +38,7 @@ function buildLayout() {
   const header = h('header.topbar',
     h('div.brand', h('span.brand-mark', '✈'), h('div', h('div.brand-name', 'Radio Passport'), h('div.brand-sub', 'tune in · travel · collect'))),
     app.ticketsEl,
-    h('div.miles', { title: 'Miles: spend them in Duty Free' }, h('span.miles-icon', '✦'), app.milesEl, h('span.miles-unit', 'mi')),
+    h('button.miles', { title: 'Miles: click to spend them in Duty Free', on: { click: () => openShop() } }, h('span.miles-icon', '✦'), app.milesEl, h('span.miles-unit', 'mi')),
     h('nav.nav',
       h('button.btn.ghost', { on: { click: () => openAlbum(app) } }, '📔 Passport'),
       h('button.btn.ghost', { on: { click: openShop } }, '🛍 Duty Free'),
@@ -123,6 +123,60 @@ function stopReplay() {
   if (app.tuner && !app.tunerScreen.classList.contains('hidden')) app.tuner.resume();
 }
 app.replay = replayPostcard;
+app.showPlace = cc => { showMap(); app.map.focusCountry(cc); setTimeout(() => onMapPick(cc), 650); };
+// Closing the passport / postcard after a replay hands the radio back to the station on your dial.
+document.addEventListener('rp:modals-closed', () => { if (app.replaying && app.tuner) stopReplay(); });
+
+// ── favourites ───────────────────────────────────────────────
+// kinds: stations {id: uuid, name, url, cc, state, homepage}, art {id: postcard id, art, cc, country, station},
+//        places {id: cc, name}
+app.fav = {
+  has: (kind, id) => S.favorites[kind].some(x => x.id === id),
+  toggle(kind, item) {
+    const L = S.favorites[kind], i = L.findIndex(x => x.id === item.id);
+    if (i >= 0) L.splice(i, 1); else L.unshift({ ...item, savedAt: new Date().toISOString() });
+    store.save();
+    toast(i >= 0 ? `Removed from favourites` : `♥ Saved to favourites: ${item.name || (item.art && item.art.title) || ''}`, { icon: i >= 0 ? '♡' : '♥', ms: 2200 });
+    if (kind === 'places') { renderSide(); }
+    return i < 0;
+  },
+};
+const stationFav = st => ({ id: st.uuid, name: st.name, url: st.url, cc: st.cc, state: st.state, homepage: st.homepage || '' });
+
+// ── song log ─────────────────────────────────────────────────
+// There's no free, key-less song recognition service, and browsers can't read the audio of other
+// sites' streams, so this logs the moment and points to the places most likely to name the song.
+function songMoment(st) {
+  const cur = S.trip && S.trip.current;
+  const hidden = cur && cur.mystery && !cur.revealed;
+  const lt = app.place && !hidden ? api.localTime(app.place.wx, app.place.info) : null;
+  const entry = { id: 's' + Date.now().toString(36), at: new Date().toISOString(), localLabel: lt ? lt.label : null,
+    uuid: st.uuid, name: st.name, url: st.url, cc: st.cc, state: st.state, homepage: st.homepage || '', note: '' };
+  S.songLog.unshift(entry); store.save();
+  openSongEntry(entry, { fresh: true, hidden });
+}
+export function openSongEntry(e, { fresh = false, hidden = false } = {}) {
+  const when = new Date(e.at);
+  const day = when.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+  const time = when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const q = encodeURIComponent(`"${e.name}" playlist ${when.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}`);
+  const note = h('textarea.song-note', { rows: 2, placeholder: 'Notes: a lyric you caught, the mood, the language…' });
+  note.value = e.note || '';
+  note.addEventListener('input', () => { e.note = note.value; store.save(); });
+  modal([
+    h('h2', '🎵 What\'s this song?'),
+    fresh ? h('p', hidden ? 'Saved to the Song log in your passport (the station name will show once you\'ve revealed the country).' : 'Saved to the Song log in your passport, with the exact time you heard it.') : null,
+    h('div.song-card', h('b', hidden ? 'Mystery station' : e.name), h('div.dim', `${day} · ${time} your time${e.localLabel ? ` · ${e.localLabel} there` : ''}`)),
+    h('p.dim.small', 'Radio Passport can\'t identify songs itself: there\'s no free song-recognition service it could use without an account key, and browsers don\'t let a page read the audio of other sites\' streams. These are the best ways to find it:'),
+    h('ol.song-tips',
+      h('li', h('b', 'Right now: '), 'hold your phone up to the speakers with Shazam or SoundHound (or ask your phone\'s assistant “what song is this?”).'),
+      !hidden && e.homepage ? h('li', h('a', { href: e.homepage, target: '_blank', rel: 'noopener' }, 'Open the station\'s website'), ': many show “now playing” or a playlist history.') : null,
+      !hidden ? h('li', h('a', { href: `https://www.google.com/search?q=${q}`, target: '_blank', rel: 'noopener' }, 'Search for the station\'s playlist for that day'), '. Some stations publish what they played, hour by hour.') : null),
+    note,
+    h('div.row.end', h('button.btn', { on: { click: e2 => e2.target.closest('.modal').querySelector('.modal-x').click() } }, 'Done')),
+  ], { cls: 'small song-modal' });
+}
+app.openSongEntry = openSongEntry;
 
 // ── map screen ───────────────────────────────────────────────
 function buildMapScreen() {
@@ -227,7 +281,7 @@ function onMapPick(cc) {
   const t = S.trip;
   const locked = !S.regions.includes(c.region);
   const isCurrent = t && t.current && t.current.cc === cc && (!t.current.mystery || t.current.revealed);
-  const body = [h('div.fly-head', flag(cc, 56, c.flag), h('div', h('h2', c.name), h('div.dim', `${c.capital ? c.capital + ' · ' : ''}${REGIONS[c.region].name}`)))];
+  const body = [h('div.fly-head', flag(cc, 56, c.flag), h('div', h('h2', c.name, ' ', heart('places', () => ({ id: cc, name: c.name }))), h('div.dim', `${c.capital ? c.capital + ' · ' : ''}${REGIONS[c.region].name}`)))];
   const badges = h('div.badges');
   if (dailyCountry() === cc) badges.append(h('span.badge.gold', `★ Featured today +${CONFIG.BONUS_DAILY_COUNTRY} mi`));
   if (app.holidaysToday[cc]) badges.append(h('span.badge', `🎉 ${app.holidaysToday[cc]}`));
@@ -369,6 +423,9 @@ function buildTuner() {
     stamped: new Set(cur.stamped), collected: collectedSet(),
     scanner: S.upgrades.scanner > 0, explorer: cur.mystery && !cur.revealed,
     onStamp: st => stamp(st),
+    isFav: st => app.fav.has('stations', st.uuid),
+    onFav: st => app.fav.toggle('stations', stationFav(st)),
+    onSong: st => songMoment(st),
     onTuned: () => {},
     onChange: () => store.save(),
   });
@@ -411,7 +468,7 @@ function renderPlaceCard() {
     const wxIcon = p.wx ? (p.wx.kind === 'clear' && !p.wx.isDay ? api.WEATHER_ICON.clearNight : api.WEATHER_ICON[p.wx.kind]) : '';
     pc.append(h('div.place-flag', flag(cur.cc, 64, c.flag)),
       h('div.place-main',
-        h('div.place-name', c.name, cur.guessedRight ? h('span.badge.gold', '👂 guessed!') : null),
+        h('div.place-name', c.name, heart('places', () => ({ id: cur.cc, name: c.name })), cur.guessedRight ? h('span.badge.gold', '👂 guessed!') : null),
         h('div.place-sub', [info && info.capital ? `Capital: ${info.capital}` : null, lt ? `🕰 ${lt.label} local` : null,
           p.wx ? `${wxIcon} ${p.wx.desc}, ${Math.round(p.wx.temp)}°C` : null].filter(Boolean).join('  ·  ')),
         h('div.badges',
@@ -646,7 +703,9 @@ function openSettings() {
     h('h2', '⚙ Settings & backup'),
     h('label.toggle', explorer, h('div', h('b', 'Explorer Mode'), h('div.dim', 'Adds “Mystery flights”: you land somewhere unknown, listen, and guess the country on the map for bonus miles before stamping.'))),
     h('h3', 'Backup'),
-    h('p.dim', 'Your passport is saved in this browser automatically. Export it to a file now and then so you never lose it.'),
+    h('p.dim', 'Your passport saves itself automatically after every change, in this browser\'s own storage for this site (localStorage, not cookies). It stays put between visits and restarts. You do not need to export after every session.'),
+    h('p.dim', 'It can be lost if you clear this site\'s data or browsing history, use a private/incognito window, or switch browser or device. Each copy of the game (the website, or index.html on your computer) also keeps its own separate save. An exported file is your safety net, and how you move a passport between them.'),
+    h('p.small', storageLine()),
     h('div.row',
       h('button.btn', { on: { click: () => { store.exportPassport(); toast('Passport exported.', { icon: '💾' }); } } }, '💾 Export passport'),
       h('button.btn.ghost', { on: { click: () => file.click() } }, '📥 Import passport'), file),
@@ -664,12 +723,24 @@ function openSettings() {
   ], { cls: 'settings' });
 }
 
+function storageLine() {
+  const last = S.lastExport ? new Date(S.lastExport) : null;
+  const since = S.postcards.length - (S.stampsAtExport || 0);
+  return last ? `Last backup: ${last.toLocaleDateString()} (${since} new stamp${since === 1 ? '' : 's'} since).` : 'No backup exported yet.';
+}
+
 // ── boot ─────────────────────────────────────────────────────
 function boot() {
   buildLayout();
   // resume a trip in progress
   if (S.trip && S.trip.current) {
     toast(`Welcome back! Your trip is still on.`, { icon: '🧳' });
+  }
+  // gentle backup reminder: only when there's something new worth saving
+  const since = S.postcards.length - (S.stampsAtExport || 0);
+  const age = S.lastExport ? (Date.now() - new Date(S.lastExport)) / 864e5 : Infinity;
+  if (since >= 5 && age > CONFIG.BACKUP_REMINDER_DAYS) {
+    setTimeout(() => toast(`${since} stamps since your last backup. ⚙ Settings → Export passport keeps them safe.`, { icon: '💾', ms: 6000 }), 1500);
   }
   // first-time hint
   if (!S.postcards.length && !S.trip) {
@@ -684,7 +755,7 @@ function boot() {
     }, 300);
   }
 }
-document.addEventListener('pointerdown', () => audio.unlock(), { once: true });
+document.addEventListener('pointerdown', () => { audio.unlock(); store.askPersistentStorage(); }, { once: true });
 boot();
 
 export { app };

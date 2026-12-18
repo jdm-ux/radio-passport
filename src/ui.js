@@ -55,6 +55,7 @@ export function modal(content, { cls = '', onClose, dismissable = true } = {}) {
     setTimeout(() => back.remove(), 220);
     const i = stack.indexOf(close); if (i >= 0) stack.splice(i, 1);
     onClose && onClose();
+    if (!stack.length) document.dispatchEvent(new Event('rp:modals-closed'));
   };
   if (dismissable) {
     back.addEventListener('pointerdown', e => { if (e.target === back) back._down = true; });

@@ -18,6 +18,10 @@ function defaults() {
     settings: { volume: 0.7, muted: false, explorer: false },
     dailyVisits: [],               // dates (YYYY-MM-DD) on which the featured country was stamped
     trip: null,                    // current trip (see main.js)
+    favorites: { stations: [], art: [], places: [] }, // ♥ saved things (see main.js)
+    songLog: [],                   // "What's this song?" moments
+    lastExport: null,              // ISO date of the last backup file
+    stampsAtExport: 0,
     tripCount: 0,
     lastTripSummary: null,
   };
@@ -43,6 +47,7 @@ function migrate(s) {
   for (const k of Object.keys(d.upgrades)) if (s.upgrades[k] === undefined) s.upgrades[k] = 0;
   for (const k of Object.keys(d.settings)) if (s.settings[k] === undefined) s.settings[k] = d.settings[k];
   for (const k of Object.keys(d.cosmetics)) if (s.cosmetics[k] === undefined) s.cosmetics[k] = d.cosmetics[k];
+  for (const k of Object.keys(d.favorites)) if (!Array.isArray(s.favorites[k])) s.favorites[k] = [];
   s.version = SAVE_VERSION;
   return s;
 }
@@ -55,6 +60,9 @@ export function save() {
 }
 
 export function exportPassport() {
+  state.lastExport = new Date().toISOString();
+  state.stampsAtExport = state.postcards.length;
+  save();
   const blob = new Blob([JSON.stringify({ app: 'radio-passport', exportedAt: new Date().toISOString(), state }, null, 2)],
     { type: 'application/json' });
   const a = document.createElement('a');
@@ -72,6 +80,15 @@ export async function importPassport(file) {
   state = migrate(s);
   save();
   return state;
+}
+
+/** Ask the browser not to clear our storage when space runs low (and Safari's 7-day rule). */
+export async function askPersistentStorage() {
+  try {
+    if (!navigator.storage || !navigator.storage.persist) return null;
+    if (await navigator.storage.persisted()) return true;
+    return await navigator.storage.persist();
+  } catch { return null; }
 }
 
 export function resetPassport() {
