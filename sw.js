@@ -2,7 +2,7 @@
 // Game files: network first (so updates arrive straight away), cached copy when offline.
 // Fonts: cached after the first visit. Artworks you own: kept in their own cache (rp-art), so the
 // passport and gallery show them offline too. Radio streams and the data APIs are never touched here.
-const CACHE = 'rp-shell-v12';
+const CACHE = 'rp-shell-v13';
 const ART = 'rp-art';
 const isArt = u => (u.hostname === 'www.artic.edu' && u.pathname.startsWith('/iiif/')) || u.hostname === 'images.metmuseum.org';
 // Ask for a CORS copy first (stored at its real size); fall back to an opaque one.

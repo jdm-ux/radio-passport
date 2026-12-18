@@ -40,7 +40,8 @@ export class Tuner {
 
   destroy() {
     clearInterval(this._loop); clearTimeout(this.settle);
-    cancelAnimationFrame(this._anim);
+    cancelAnimationFrame(this._anim); cancelAnimationFrame(this._raf);
+    if (this._ro) this._ro.disconnect();
     this._unsub();
     window.removeEventListener('keydown', this._key);
     for (const el of [this.band, this.display, this.deck, this.presets]) el.remove();
@@ -78,6 +79,10 @@ export class Tuner {
     });
     this.scale.append(this.needle);
     this.band = h('div.band', this.scale);
+    // the band's size, measured when it changes (not on every finger movement)
+    this._size = { w: 0, h: 0 };
+    this._ro = new ResizeObserver(() => { const r = this.scale.getBoundingClientRect(); this._size = { w: r.width, h: r.height }; this._placeNeedle(); });
+    this._ro.observe(this.scale);
 
     this.lamp = h('span.lamp');
     this.lampText = h('span.lamp-text');
@@ -150,20 +155,22 @@ export class Tuner {
     // the band: mouse drags put the needle under the pointer; finger drags move it more finely
     // (relative, like pulling a tape). The band can stand upright on phones.
     let sdrag = null;
+    // measured once when a drag starts; reading the layout on every move made dragging stutter
     const geo = () => { const r = this.scale.getBoundingClientRect(); const v = r.height > r.width; return { v, len: v ? r.height : r.width, a: v ? r.top : r.left }; };
-    const pos = e => { const g = geo(); return (g.v ? e.clientY : e.clientX) - g.a; };
-    const toF = e => { const g = geo(); return F_MIN + pos(e) / g.len * (F_MAX - F_MIN); };
+    const pos = (e, g) => (g.v ? e.clientY : e.clientX) - g.a;
+    const toF = (e, g) => F_MIN + pos(e, g) / g.len * (F_MAX - F_MIN);
     this.scale.addEventListener('pointerdown', e => {
       unblock();
       this.scale.setPointerCapture(e.pointerId);
-      sdrag = { touch: e.pointerType !== 'mouse', p: pos(e), f: this.f };
-      if (!sdrag.touch) this.setFreq(toF(e));
+      const g = geo();
+      sdrag = { touch: e.pointerType !== 'mouse', g, p: pos(e, g), f: this.f };
+      if (!sdrag.touch) this.setFreq(toF(e, g));
     });
     this.scale.addEventListener('pointermove', e => {
       if (!sdrag) return;
-      if (!sdrag.touch) return this.setFreq(toF(e));
-      const g = geo();
-      this.setFreq(sdrag.f + (pos(e) - sdrag.p) / g.len * (F_MAX - F_MIN) * (CONFIG.TOUCH_BAND_SPEED || 0.45));
+      const g = sdrag.g;
+      if (!sdrag.touch) return this.setFreq(toF(e, g));
+      this.setFreq(sdrag.f + (pos(e, g) - sdrag.p) / g.len * (F_MAX - F_MIN) * (CONFIG.TOUCH_BAND_SPEED || 0.45));
     });
     const sEnd = () => { sdrag = null; };
     this.scale.addEventListener('pointerup', sEnd);
@@ -183,7 +190,9 @@ export class Tuner {
     this.f = Math.max(F_MIN, Math.min(F_MAX, f));
     this._flash = '';
     this._apply();
-    this._render();
+    // the needle moves straight away (a cheap GPU transform); everything else redraws once per frame
+    this._placeNeedle();
+    if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; this._render(); });
   }
 
   seek(dir) {
@@ -336,9 +345,13 @@ export class Tuner {
   }
 
   // ── render ─────────────────────────────────────────────────
+  _placeNeedle() {
+    const { w, h } = this._size, k = this._pct(this.f) / 100;
+    this.needle.style.transform = h > w ? `translate3d(0, ${(k * h).toFixed(1)}px, 0)` : `translate3d(${(k * w).toFixed(1)}px, 0, 0)`;
+  }
   _render() {
     const o = this.o, st = this.target, i = st ? o.stations.indexOf(st) : -1;
-    this.needle.style.setProperty('--p', this._pct(this.f) + '%');
+    this._placeNeedle();
     this.knob.style.setProperty('--rot', ((this.f - F_MIN) * 120) + 'deg');
     this.freqLabel.textContent = this.f.toFixed(1);
     this.markers.forEach((m, j) => {
