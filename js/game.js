@@ -18,7 +18,7 @@
       upgrades: { tickets: 0, dial: 0, scanner: 0, ferry: 0, charm: 0 },
       regions: Object.keys(REGIONS).filter((r) => REGIONS[r].start),
       cosmetics: { cover: "navy", ink: "red", ownedCovers: ["navy"], ownedInks: ["red"] },
-      settings: { volume: 0.7, muted: false, explorer: false, units: "F" },
+      settings: { volume: 0.7, muted: false, explorer: false, units: "F", installHintDismissed: false },
       dailyVisits: [],
       // dates (YYYY-MM-DD) on which the featured country was stamped
       trip: null,
@@ -2707,7 +2707,70 @@
       h("div.snap", h("div", h("b", S.postcards.length), h("span", "stamps")), h("div", h("b", countries2), h("span", "countries")), h("div", h("b", `${done}/${SETS.length}`), h("span", "sets"))),
       h("button.btn.ghost.wide", { on: { click: () => openAlbum(app) } }, "\u{1F4D4} Open passport")
     ));
+    const how = installMode();
+    if (S.postcards.length && !S.settings.installHintDismissed && (how === "prompt" || how === "ios")) {
+      s2.append(h(
+        "div.card.install-card",
+        h("button.modal-x", { title: "Not now", "aria-label": "Not now", on: { click: () => {
+          S.settings.installHintDismissed = true;
+          save();
+          renderSide();
+        } } }, "\xD7"),
+        h("h3", "\u{1F4F2} Get the app"),
+        h("p.dim.small", "Put Radio Passport on your home screen: its own icon, full screen, no browser bars."),
+        h("button.btn.wide", { on: { click: installApp } }, how === "ios" ? "Show me how" : "Install Radio Passport")
+      ));
+    }
   }
+  var isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+  function installMode() {
+    if (matchMedia("(display-mode: standalone)").matches || navigator.standalone) return "installed";
+    if (location.protocol === "file:") return "file";
+    if (window.rpInstallPrompt) return "prompt";
+    if (isIOS()) return "ios";
+    return "menu";
+  }
+  async function installApp() {
+    const how = installMode();
+    if (how === "prompt") {
+      const p = window.rpInstallPrompt;
+      window.rpInstallPrompt = null;
+      p.prompt();
+      const { outcome } = await p.userChoice;
+      if (outcome === "accepted") toast("Installed! Look for the radio on your home screen.", { icon: "\u{1F4F2}", ms: 5e3 });
+      renderSide();
+      return;
+    }
+    modal(installHelp(how), { cls: "small" });
+  }
+  function installHelp(how) {
+    const iosSave = "On iPhone and iPad the home-screen app keeps its own save, separate from Safari. If you have already played in Safari, export your passport there first (\u2699 Settings), then import it in the app.";
+    if (how === "installed") return [h("h2", "\u{1F4F2} Installed"), h("p", "You're using the Radio Passport app. \u{1F389}")];
+    if (how === "file") return [
+      h("h2", "\u{1F4F2} Install the app"),
+      h("p", "Installing works from the website, not from a file on your computer. Open the online version and install it from there:"),
+      h("p", h("a", { href: "https://jdm-ux.github.io/radio-passport/", target: "_blank", rel: "noopener" }, "jdm-ux.github.io/radio-passport")),
+      h("p.dim.small", "The website keeps its own save, so export your passport here first and import it there.")
+    ];
+    if (how === "ios") return [
+      h("h2", "\u{1F4F2} Add to your home screen"),
+      h(
+        "ol.install-steps",
+        h("li", "Open this page in ", h("b", "Safari"), "."),
+        h("li", "Tap the ", h("b", "Share"), " button (the square with an arrow \u2B06\uFE0E)."),
+        h("li", "Scroll down and tap ", h("b", "Add to Home Screen"), ", then ", h("b", "Add"), ".")
+      ),
+      h("p.dim.small", iosSave)
+    ];
+    return [
+      h("h2", "\u{1F4F2} Install the app"),
+      h("p", "Open your browser's menu and choose ", h("b", "Install app"), " or ", h("b", "Add to Home screen"), ". In Chrome and Edge on a computer there's also an install icon at the right end of the address bar."),
+      h("p.dim.small", "Firefox on computers can't install web apps; Chrome, Edge, Safari (Mac) and every phone browser can.")
+    ];
+  }
+  document.addEventListener("rp:installable", () => {
+    if (app.side) renderSide();
+  });
   function onMapPick(cc) {
     audio.unlock();
     if (app.guessing) return app.guessing(cc);
@@ -3286,6 +3349,18 @@
       h("h2", "\u2699 Settings & backup"),
       h("label.toggle.units", h("div", h("b", "Temperature"), h("div.dim", "For weather on the radio and on your postcards.")), units),
       h("label.toggle", explorer, h("div", h("b", "Explorer Mode"), h("div.dim", "Adds \u201CMystery flights\u201D: you land somewhere unknown, listen, and guess the country on the map for bonus miles before stamping."))),
+      h("h3", "\u{1F4F2} App"),
+      (() => {
+        const how = installMode();
+        return h(
+          "div.row",
+          how === "installed" ? h("span.dim", "You're using the installed app. \u2713") : h("button.btn", { on: { click: () => {
+            if (installMode() !== "prompt") m.close();
+            installApp();
+          } } }, "\u{1F4F2} Install Radio Passport"),
+          how === "installed" ? null : h("span.dim.small", "Its own icon, full screen, opens even without a connection.")
+        );
+      })(),
       h("h3", "Backup"),
       h("p.dim", "Your passport saves itself automatically after every change, in this browser's own storage for this site (localStorage, not cookies). It stays put between visits and restarts. You do not need to export after every session."),
       h("p.dim", "It can be lost if you clear this site's data or browsing history, use a private/incognito window, or switch browser or device. Each copy of the game (the website, or index.html on your computer) also keeps its own separate save. An exported file is your safety net, and how you move a passport between them."),

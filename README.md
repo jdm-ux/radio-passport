@@ -11,6 +11,20 @@ use your browser's *Add to Home Screen* to open it like an app. The online versi
 (see *Back up your passport*). Because the site is https, stations that only stream over plain
 `http://` are skipped; there are still plenty in almost every country.
 
+### Install it as an app
+
+Radio Passport installs like an app: its own home-screen icon, full screen, no browser bars, and it
+opens even without a connection (you still need internet for the radio itself).
+
+- **iPhone / iPad (Safari):** tap **Share** → **Add to Home Screen** → **Add**.
+- **Android (Chrome):** tap **⚙ Settings → 📲 Install Radio Passport**, or the browser menu → *Install app*.
+- **Computer (Chrome or Edge):** the install icon at the right end of the address bar, or ⚙ Settings.
+
+The game also offers a **📲 Get the app** card after your first stamp (close it with × and it won't
+come back). **Saves:** on Android and computers the app shares its save with the browser. On iPhone
+and iPad the home-screen app keeps its **own** save, separate from Safari: if you've already played in
+Safari, export there and import in the app.
+
 ## Run it from your computer
 
 1. Unzip the folder.
@@ -146,6 +160,8 @@ src/map.js        SVG world map: pan/zoom, locks, markers, night terminator, gue
 src/sets.js       the 38 collection sets, genre/language normalization
 src/album.js      passport book, postcards, stamps
 src/store.js      save data (localStorage), export / import
+sw.js             service worker: offline copy of the game files (installable app)
+manifest.webmanifest, icons/   app name and icons (icons drawn by tools/gen-icons.py)
 src/main.js       screens, trips, stamping, miles, shop, settings
 src/worlddata.js  generated: country outlines (Natural Earth 1:50m) + country facts (world-countries)
 ```

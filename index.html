@@ -6,7 +6,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Radio Passport</title>
   <meta name="description" content="A cozy collection game: travel the world by tuning into real live radio.">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📻</text></svg>">
+  <link rel="icon" type="image/png" href="icons/favicon-64.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Radio Passport">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,800;1,600&family=Special+Elite&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
@@ -23,6 +29,18 @@
       var b = document.querySelector('.boot');
       if (b) b.innerHTML = '📻 The radio didn\'t start.<br><small>' + String(e.message || 'Unknown error').replace(/</g, '&lt;') + '<br>Try reloading the page.</small>';
     });
+  </script>
+  <script>
+    // Installable app: keep the browser's install offer for the ⚙ Settings button, and register the
+    // offline cache (service workers only run on a website, not from a double-clicked file).
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault(); window.rpInstallPrompt = e;
+      document.dispatchEvent(new Event('rp:installable'));
+    });
+    window.addEventListener('appinstalled', function () { window.rpInstallPrompt = null; document.dispatchEvent(new Event('rp:installable')); });
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+      window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+    }
   </script>
   <script src="js/config.js"></script>
   <script src="js/game.js"></script>

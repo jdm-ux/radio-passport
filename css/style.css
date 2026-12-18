@@ -71,6 +71,7 @@ h3 { font-size: 1.12rem; margin-top: 1.1em; }
   background: linear-gradient(#2a1c10, #3b2717); color: #f3e2c1;
   border-bottom: 3px solid #1a1009; box-shadow: 0 2px 10px rgba(0,0,0,.25);
   position: sticky; top: 0; z-index: 20; flex-wrap: wrap;
+  padding-top: calc(.7rem + env(safe-area-inset-top));
 }
 .brand { display: flex; align-items: center; gap: .6rem; margin-right: auto; }
 .brand-mark { font-size: 1.6rem; transform: rotate(-20deg); color: var(--amber); }
@@ -700,3 +701,9 @@ button.fav-row:hover { background: rgba(255,255,255,.75); }
 .song-tips { margin: .5rem 0; padding-left: 1.2rem; line-height: 1.5; }
 .song-tips a { color: var(--ink); }
 .song-note { width: 100%; min-height: 4.5rem; font: inherit; padding: .5rem; border-radius: 6px; border: 1px solid rgba(0,0,0,.2); background: #fffdf6; resize: vertical; box-sizing: border-box; }
+
+/* installable app */
+.install-card { position: relative; }
+.install-card .modal-x { font-size: 1.4rem; top: .3rem; right: .4rem; }
+.install-steps { padding-left: 1.3rem; line-height: 1.7; }
+@media (display-mode: standalone) { body { overscroll-behavior-y: none; } }
