@@ -9,6 +9,7 @@ import { SETS, setProgress, newlyCompleted, canonGenres, canonLanguages, GENRE_L
 import { h, $, fmt, flag, toast, modal, confirmBox, todayStr, hashStr, temp, setTempUnit, icon } from './ui.js';
 import { openAlbum, postcardCard, renderPostcardFull, heart } from './album.js';
 import { COUNTRIES } from './worlddata.js';
+import * as sync from './sync.js';
 
 let S = store.getState();
 const app = { map: null, tuner: null, holidaysToday: {}, replaying: null, tab: 'radio' };
@@ -417,6 +418,14 @@ function renderInfo() {
   s.append(h('div.block', h('div.block-head', 'Passport'),
     h('div.stats3', h('div', h('b', S.postcards.length), h('span', 'stamps')), h('div', h('b', countries), h('span', 'countries')), h('div', h('b', `${done}/${SETS.length}`), h('span', 'sets'))),
     h('button.btn.ghost.wide', { on: { click: () => openAlbum(app) } }, 'Open passport')));
+  // one quiet offer to sign in, once there's a passport worth keeping; dismissed means gone for good
+  if (sync.enabled() && !sync.signedIn() && S.postcards.length >= 5 && !S.settings.syncHintDismissed) {
+    s.append(h('div.block.install-card.sync-card',
+      h('button.modal-x', { title: 'No thanks', 'aria-label': 'No thanks', on: { click: () => { S.settings.syncHintDismissed = true; store.save(); renderInfo(); } } }, '✕'),
+      h('div.block-head', 'Play on more than one device?'),
+      h('p.dim.small', 'Optional: sign in with your email to keep this passport in step on your phone and computer. Everything works the same without it.'),
+      h('button.btn.wide', { on: { click: () => openSettings('sync') } }, 'Set up sync')));
+  }
   const how = installMode();
   if (S.postcards.length && !S.settings.installHintDismissed && (how === 'prompt' || how === 'ios')) {
     s.append(h('div.block.install-card',
@@ -918,6 +927,7 @@ function openSettings() {
       h('button.btn.primary', { on: { click: async () => { const r = await store.sharePassport(); if (r !== 'cancelled') toast(r === 'shared' ? 'Passport sent. Open it on the other device with Import passport.' : 'Passport saved as a file.'); } } }, 'Send to another device'),
       h('button.btn', { on: { click: () => { store.exportPassport(); toast('Passport exported.'); } } }, 'Export passport'),
       h('button.btn.ghost', { on: { click: () => file.click() } }, 'Import passport'), file),
+    syncSection(() => m),
     h('h3', 'Housekeeping'),
     h('div.row',
       h('button.btn.ghost', { on: { click: () => { api.purgeCache(); toast('API cache cleared.'); } } }, 'Clear API cache'),
@@ -930,6 +940,90 @@ function openSettings() {
     h('h3', 'About'),
     h('p.dim.small', 'Every station is a real live stream listed in the community-run Radio Browser directory. Streams that don\'t start become “dead signals” and play static. Nothing is simulated.'),
   ], { cls: 'settings' });
+  if (focus === 'sync') { const sb = m.el.querySelector('.sync-box'); if (sb) setTimeout(() => { sb.scrollIntoView({ block: 'start' }); const i = sb.querySelector('input'); if (i) i.focus({ preventScroll: true }); }, 50); }
+}
+
+// ── optional sign-in & sync ──────────────────────────────────
+/** Load a passport that came from another device. */
+function loadPassport(data) {
+  if (app.tuner) { app.tuner.destroy(); app.tuner = null; }
+  audio.stopAll();
+  S = store.replaceState(data);
+  setTempUnit(S.settings.units); applyTheme();
+  buildLayout();
+  return S;
+}
+sync.hooks({
+  onRemote: data => { const s = loadPassport(data); toast(`Updated from your other device: ${s.postcards.length} stamps.`); return s; },
+  onConflict: ({ here, there, thereAt, first }) => new Promise(res => {
+    let done = false;
+    const pick = v => { done = true; m.close(); res(v); };
+    const card = (title, x, when) => h('div.sync-copy', h('b', title),
+      h('div.stats3', h('div', h('b', x.stamps), h('span', 'stamps')), h('div', h('b', x.countries), h('span', 'countries')), h('div', h('b', fmt(x.miles)), h('span', 'miles'))),
+      h('div.dim.small', when));
+    const m = modal([
+      h('h2', first ? 'Which passport do you want to keep?' : 'Your passport changed in two places'),
+      h('p.dim', first ? 'This device and your account each have a passport. Pick the one to keep on both. The other one is replaced.'
+        : 'You played here and on another device since the last sync. Pick the one to keep on both. The other one is replaced.'),
+      h('div.sync-choice', card('This device', here, 'On this device now'), card('Your account', there, 'Last synced ' + new Date(thereAt).toLocaleString())),
+      h('p.dim.small', 'Not sure? Close this and use Export passport first to keep a copy. Nothing syncs until you choose.'),
+      h('div.row.end',
+        h('button.btn', { on: { click: () => pick('there') } }, 'Keep the account\'s'),
+        h('button.btn.primary', { on: { click: () => pick('here') } }, 'Keep this device\'s')),
+    ], { cls: 'small', onClose: () => { if (!done) res(null); } });
+  }),
+});
+
+sync.on(() => { if (sync.signedIn() && document.querySelector('.sync-card')) renderInfo(); });
+
+const SYNC_TEXT = { synced: 'Up to date', syncing: 'Syncing…', offline: 'Offline: will sync when you\'re back online', error: 'Couldn\'t reach the sync server; will try again', choose: 'Waiting for you to pick a passport', idle: '', off: '' };
+function syncSection(getModal) {
+  if (!sync.enabled()) return null;
+  const box = h('div.sync-box');
+  const draw = () => {
+    if (sync.signedIn()) {
+      const last = sync.lastSynced();
+      box.replaceChildren(
+        h('h3', 'Sync across devices'),
+        h('p.dim', 'Signed in as ', h('b', sync.account()), '. This passport is kept in step on every device where you sign in with this email.'),
+        h('p.small.sync-status', [SYNC_TEXT[sync.getStatus()], last ? 'last synced ' + last.toLocaleString() : ''].filter(Boolean).join(' · ')),
+        h('div.row',
+          h('button.btn', { on: { click: async () => { await sync.syncNow(); draw(); } } }, 'Sync now'),
+          h('button.btn.ghost', { on: { click: async () => {
+            if (!await confirmBox('Sign out?', 'Your passport stays on this device. It just stops syncing.', 'Sign out')) return;
+            await sync.signOut(); draw(); } } }, 'Sign out')));
+      return;
+    }
+    const email = h('input.text-input', { type: 'email', placeholder: 'you@example.com', autocomplete: 'email', inputmode: 'email' });
+    const code = h('input.text-input', { type: 'text', placeholder: '6-digit code', autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: 10 });
+    const msg = h('p.small.dim.sync-msg');
+    const step2 = h('div.sync-step', { style: { display: 'none' } }, h('p.dim.small', 'Check your email for a 6-digit code and type it here. It can take a minute; look in spam too.'),
+      h('div.row', code, h('button.btn.primary', { on: { click: () => verify() } }, 'Sign in')));
+    const sendBtn = h('button.btn', { on: { click: () => send() } }, 'Email me a code');
+    async function send() {
+      const v = email.value.trim();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { msg.textContent = 'That email address doesn\'t look right.'; return; }
+      sendBtn.disabled = true; msg.textContent = 'Sending…';
+      try { await sync.sendCode(v); msg.textContent = `Code sent to ${v}.`; step2.style.display = ''; sendBtn.textContent = 'Send again'; code.focus(); }
+      catch (e) { msg.textContent = 'Couldn\'t send the code: ' + e.message; }
+      sendBtn.disabled = false;
+    }
+    async function verify() {
+      if (!code.value.trim()) return;
+      msg.textContent = 'Signing in…';
+      try { await sync.verifyCode(email.value.trim(), code.value); toast('Signed in. Your passport now syncs.'); if (box.isConnected) draw(); }
+      catch (e) { msg.textContent = /expired|invalid/i.test(e.message) ? 'That code didn\'t work. Check it, or send a new one.' : 'Couldn\'t sign in: ' + e.message; }
+    }
+    code.addEventListener('keydown', e => { if (e.key === 'Enter') verify(); });
+    email.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+    box.replaceChildren(
+      h('h3', 'Sync across devices (optional)'),
+      h('p.dim', 'Sign in with your email to keep one passport on your phone, tablet and computer. No password: you get a code by email. You never need an account to play.'),
+      h('div.row', email, sendBtn), step2, msg);
+  };
+  draw();
+  sync.on(() => { if (box.isConnected && sync.signedIn()) draw(); });
+  return box;
 }
 
 function storageLine() {
@@ -941,6 +1035,7 @@ function storageLine() {
 // ── boot ─────────────────────────────────────────────────────
 function boot() {
   buildLayout();
+  sync.check();
   // resume a trip in progress
   if (S.trip && S.trip.current) {
     toast(`Welcome back! Your trip is still on.`);

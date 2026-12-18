@@ -95,5 +95,13 @@ const INKS = {
   gold:    { name: 'Gold Foil',    cost: 900,  color: '#b8891c', foil: true },
 };
 
+// Optional sign-in, to keep one passport on several devices. It uses a free Supabase project (see
+// "Sync across devices" in the README). Leave these empty and the game never mentions signing in.
+// The key is the project's public (anon / publishable) key: it is meant to sit in web pages.
+const SYNC = {
+  URL: '',   // e.g. 'https://abcdefghijklm.supabase.co'
+  KEY: '',   // the project's anon / publishable key
+};
+
 // Handed to the game code (src/ → js/game.js).
-window.RP_SETTINGS = { CONFIG, UPGRADES, REGIONS, REGION_UNLOCK_COSTS, COVERS, INKS };
+window.RP_SETTINGS = { CONFIG, UPGRADES, REGIONS, REGION_UNLOCK_COSTS, COVERS, INKS, SYNC };

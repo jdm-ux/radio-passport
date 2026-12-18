@@ -137,6 +137,42 @@ Settings → **Import passport** and pick the file. Importing replaces the passp
 whichever device has your latest progress. Settings shows when you last
 exported. After 5+ new stamps and 14 days without a backup, the game gives you a gentle reminder.
 
+## Sync across devices (optional sign-in)
+
+Players never have to sign in. If you set this up, Settings gets a "Sync across devices" section: a player types their
+email, gets a 6-digit code, and from then on the same passport follows them to every device where they sign in.
+Once someone has 5 stamps, the side panel shows one small "Play on more than one device?" card. Closing it hides it for good.
+
+How it behaves:
+- Signing in on a device with an empty passport loads the saved one. Signing in with a passport on both sides asks which to keep.
+- Changes upload at most every 30 seconds while playing, and right away when you leave the page.
+- Opening the game, or coming back to it, loads newer progress from the other device. If both devices changed, it asks which copy to keep. Nothing is uploaded until you pick.
+- Signing out keeps the passport on the device. Export / Import still work as before.
+
+Setting it up (free Supabase project, about 10 minutes):
+1. Create a project at supabase.com.
+2. In SQL Editor, run:
+   ```sql
+   create table public.passports (
+     user_id uuid primary key references auth.users(id) on delete cascade,
+     data jsonb not null,
+     updated_at timestamptz not null default now()
+   );
+   alter table public.passports enable row level security;
+   create policy "own passport: read"   on public.passports for select using (auth.uid() = user_id);
+   create policy "own passport: insert" on public.passports for insert with check (auth.uid() = user_id);
+   create policy "own passport: update" on public.passports for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+   create policy "own passport: delete" on public.passports for delete using (auth.uid() = user_id);
+   ```
+3. Authentication → Email Templates: in both **Magic Link** and **Confirm signup**, put the code in the email, e.g.
+   `<p>Your Radio Passport code: <b>{{ .Token }}</b></p>`.
+4. Project Settings → API: copy the project URL and the anon (publishable) key into `SYNC` in `js/config.js`.
+   That key is public by design. The row-level security above is what keeps each passport private to its owner.
+5. For anyone but you: Supabase's built-in email only reaches your own project team's addresses and sends just a few emails
+   an hour. Under Authentication → SMTP Settings, plug in an email service (Resend, Postmark, Amazon SES…).
+
+With `SYNC` left empty the game never mentions signing in.
+
 ## Tuning knobs
 
 All in **`js/config.js`**. Edit it and reload the page; no rebuild needed:

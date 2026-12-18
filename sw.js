@@ -1,7 +1,7 @@
 // Radio Passport service worker: makes the game installable and lets it open without a connection.
 // Game files: network first (so updates arrive straight away), cached copy when offline.
 // Fonts: cached after the first visit. Radio streams and the data APIs are never touched here.
-const CACHE = 'rp-shell-v3';
+const CACHE = 'rp-shell-v4';
 const SHELL = ['./', 'index.html', 'css/style.css', 'js/config.js', 'js/game.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-64.png'];
 

@@ -15,7 +15,7 @@ function defaults() {
     upgrades: { tickets: 0, dial: 0, scanner: 0, ferry: 0, charm: 0 },
     regions: Object.keys(REGIONS).filter(r => REGIONS[r].start),
     cosmetics: { cover: 'navy', ink: 'red', ownedCovers: ['navy'], ownedInks: ['red'] },
-    settings: { volume: 0.7, muted: false, explorer: false, units: 'F', installHintDismissed: false, theme: 'auto' },
+    settings: { volume: 0.7, muted: false, explorer: false, units: 'F', installHintDismissed: false, theme: 'auto', syncHintDismissed: false },
     dailyVisits: [],               // dates (YYYY-MM-DD) on which the featured country was stamped
     trip: null,                    // current trip (see main.js)
     favorites: { stations: [], art: [], places: [] }, // ♥ saved things (see main.js)
@@ -54,9 +54,20 @@ function migrate(s) {
 
 export function getState() { return state; }
 
+const saveListeners = [];
+/** Called with the saved JSON after every save (used by the optional sync). */
+export const onSave = fn => saveListeners.push(fn);
 export function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(state)); }
+  let json;
+  try { json = JSON.stringify(state); localStorage.setItem(KEY, json); }
   catch (e) { console.warn('Save failed (storage full?)', e); }
+  if (json) for (const fn of saveListeners) fn(json);
+}
+/** Swap in a whole passport (from another device). */
+export function replaceState(s) {
+  state = migrate(JSON.parse(JSON.stringify(s)));
+  save();
+  return state;
 }
 
 export function exportPassport() {

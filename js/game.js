@@ -1,6 +1,7 @@
 (() => {
   // src/config.js
   var { CONFIG, UPGRADES, REGIONS, REGION_UNLOCK_COSTS, COVERS, INKS } = window.RP_SETTINGS;
+  var SYNC = window.RP_SETTINGS.SYNC || { URL: "", KEY: "" };
 
   // src/store.js
   var KEY = "radioPassport.v1";
@@ -18,7 +19,7 @@
       upgrades: { tickets: 0, dial: 0, scanner: 0, ferry: 0, charm: 0 },
       regions: Object.keys(REGIONS).filter((r) => REGIONS[r].start),
       cosmetics: { cover: "navy", ink: "red", ownedCovers: ["navy"], ownedInks: ["red"] },
-      settings: { volume: 0.7, muted: false, explorer: false, units: "F", installHintDismissed: false, theme: "auto" },
+      settings: { volume: 0.7, muted: false, explorer: false, units: "F", installHintDismissed: false, theme: "auto", syncHintDismissed: false },
       dailyVisits: [],
       // dates (YYYY-MM-DD) on which the featured country was stamped
       trip: null,
@@ -58,12 +59,22 @@
   function getState() {
     return state;
   }
+  var saveListeners = [];
+  var onSave = (fn) => saveListeners.push(fn);
   function save() {
+    let json;
     try {
-      localStorage.setItem(KEY, JSON.stringify(state));
+      json = JSON.stringify(state);
+      localStorage.setItem(KEY, json);
     } catch (e) {
       console.warn("Save failed (storage full?)", e);
     }
+    if (json) for (const fn of saveListeners) fn(json);
+  }
+  function replaceState(s2) {
+    state = migrate(JSON.parse(JSON.stringify(s2)));
+    save();
+    return state;
   }
   function exportPassport() {
     state.lastExport = (/* @__PURE__ */ new Date()).toISOString();
@@ -338,8 +349,8 @@
   var OFF_KEY = "rp.offair";
   function offAirMap() {
     try {
-      const m = JSON.parse(localStorage.getItem(OFF_KEY) || "{}"), keep = CONFIG.OFF_AIR_MEMORY_DAYS * 864e5, now = Date.now();
-      for (const k in m) if (now - m[k] > keep) delete m[k];
+      const m = JSON.parse(localStorage.getItem(OFF_KEY) || "{}"), keep2 = CONFIG.OFF_AIR_MEMORY_DAYS * 864e5, now = Date.now();
+      for (const k in m) if (now - m[k] > keep2) delete m[k];
       return m;
     } catch {
       return {};
@@ -785,7 +796,7 @@
     /** Start a real stream. Calls back via on() listeners with status changes. */
     tune(station, { liveStatic = 0 } = {}) {
       this.stopStream();
-      const token = ++this.token;
+      const token2 = ++this.token;
       this.station = station;
       this.status = "connecting";
       this._emit({ station });
@@ -809,7 +820,7 @@
         el.src = station.url;
         const p = el.play();
         if (p && p.catch) p.catch((err) => {
-          if (token !== this.token) return;
+          if (token2 !== this.token) return;
           if (err && err.name === "NotAllowedError") {
             clearTimeout(timer);
             this.status = "blocked";
@@ -818,7 +829,7 @@
         });
       };
       const fail = (why) => {
-        if (token !== this.token) return;
+        if (token2 !== this.token) return;
         if (!started && tries < CONFIG.STREAM_RETRIES) {
           tries++;
           clearTimeout(timer);
@@ -830,14 +841,14 @@
           } catch {
           }
           setTimeout(() => {
-            if (token === this.token) begin();
+            if (token2 === this.token) begin();
           }, 800);
           return;
         }
         dead(why);
       };
       const dead = (why) => {
-        if (token !== this.token) return;
+        if (token2 !== this.token) return;
         clearTimeout(timer);
         ending = true;
         if (this.el === el) this.el = null;
@@ -848,12 +859,12 @@
       };
       const L = { signal: off.signal };
       el.addEventListener("playing", () => {
-        if (token !== this.token) return;
+        if (token2 !== this.token) return;
         if (!started) {
           started = true;
           clearTimeout(timer);
           this.status = "live";
-          this._crossfadeIn(token, liveStatic);
+          this._crossfadeIn(token2, liveStatic);
           this._emit({ station });
         } else if (this.status === "buffering") {
           this.status = "live";
@@ -861,7 +872,7 @@
         }
       }, L);
       el.addEventListener("pause", () => {
-        if (token !== this.token || !started || ending || this.status === "paused") return;
+        if (token2 !== this.token || !started || ending || this.status === "paused") return;
         clearTimeout(timer);
         cancelAnimationFrame(this._fade);
         this.status = "paused";
@@ -869,7 +880,7 @@
         this._emit({ station });
       }, L);
       el.addEventListener("waiting", () => {
-        if (token !== this.token || !started) return;
+        if (token2 !== this.token || !started) return;
         this.status = "buffering";
         this._emit({ station });
       }, L);
@@ -878,13 +889,13 @@
       }, L);
       el.addEventListener("ended", () => dead("ended"), L);
       begin();
-      return token;
+      return token2;
     }
-    _crossfadeIn(token, liveStatic) {
+    _crossfadeIn(token2, liveStatic) {
       const start = performance.now(), dur = CONFIG.CROSSFADE_MS, from = this.staticLevel;
       cancelAnimationFrame(this._fade);
       const step = () => {
-        if (token !== this.token) return;
+        if (token2 !== this.token) return;
         const k = Math.min(1, (performance.now() - start) / dur);
         const e = k * k * (3 - 2 * k);
         this._streamFade = e;
@@ -1798,15 +1809,15 @@
       for (const el of [this.band, this.display, this.deck, this.presets]) el.remove();
     }
     /** Hidden (map screen) tuners keep any live stream playing but drop the static. */
-    setActive(on) {
-      this.active = on;
-      if (on) this.resume();
+    setActive(on2) {
+      this.active = on2;
+      if (on2) this.resume();
       else if (!audio.isPlaying() || !this.tuned) {
         audio.setStatic(0, 0);
       }
     }
-    setExplorer(on) {
-      this.o.explorer = on;
+    setExplorer(on2) {
+      this.o.explorer = on2;
       this._render();
     }
     /** Something else (an album replay) took over the audio. */
@@ -2177,61 +2188,61 @@
         const txt = o.scanner || found ? g.length ? GENRE_LABEL[g[0]] : s2.tags[0] || "" : "";
         if (tags.textContent !== txt) tags.textContent = txt;
       });
-      const status = st && this.tuned === st ? audio.status : st && o.dead[st.uuid] ? "dead" : st ? "connecting" : "static";
-      this.lamp.className = "lamp " + status;
-      this.lampText.textContent = { live: "Live", buffering: "Buffering", connecting: "Tuning", dead: "Off air", lost: "Lost", blocked: "Paused", paused: "Paused", static: "Static" }[status] || "Static";
+      const status2 = st && this.tuned === st ? audio.status : st && o.dead[st.uuid] ? "dead" : st ? "connecting" : "static";
+      this.lamp.className = "lamp " + status2;
+      this.lampText.textContent = { live: "Live", buffering: "Buffering", connecting: "Tuning", dead: "Off air", lost: "Lost", blocked: "Paused", paused: "Paused", static: "Static" }[status2] || "Static";
       const name = st ? o.explorer ? `Mystery station ${i + 1}` : st.name : "";
       const meta = st ? [o.explorer ? null : st.state, o.explorer ? null : st.languages.map(cap).join(", "), st.codec && `${st.codec}${st.bitrate ? " " + st.bitrate + "k" : ""}`].filter(Boolean).join(" \xB7 ") : "";
       let note = "";
-      this.display.className = "display " + status;
+      this.display.className = "display " + status2;
       if (!st) {
         this.dispName.textContent = "Static";
         this.dispMeta.textContent = this._flash || (this.hint > 0.6 ? "Something is very close. Turn slowly." : this.hint > 0.25 ? "A faint carrier wave. Warmer." : "Turn the dial to search the band");
-      } else if (status === "dead" || status === "lost") {
-        this.dispName.textContent = status === "lost" ? "Signal lost" : "Dead signal";
+      } else if (status2 === "dead" || status2 === "lost") {
+        this.dispName.textContent = status2 === "lost" ? "Signal lost" : "Dead signal";
         this.dispMeta.textContent = name;
         note = "Nothing reaches us on this frequency right now. No harm done.";
-      } else if (status === "connecting") {
+      } else if (status2 === "connecting") {
         this.dispName.textContent = name;
         this.dispMeta.textContent = this._retrying === st ? "Faint signal, trying again\u2026" : "Tuning in\u2026";
-      } else if (status === "paused") {
+      } else if (status2 === "paused") {
         this.dispName.textContent = name;
         this.dispMeta.textContent = "Paused \xB7 tap the band or press play to tune back in";
-      } else if (status === "blocked") {
+      } else if (status2 === "blocked") {
         this.dispName.textContent = name;
         this.dispMeta.textContent = "Tap the band or knob to let your browser play it";
       } else {
         this.dispName.textContent = name;
-        this.dispMeta.textContent = meta + (status === "buffering" ? " \xB7 buffering\u2026" : "");
+        this.dispMeta.textContent = meta + (status2 === "buffering" ? " \xB7 buffering\u2026" : "");
       }
-      const showTags = st && (status === "live" || status === "buffering" || o.scanner);
+      const showTags = st && (status2 === "live" || status2 === "buffering" || o.scanner);
       const tagHtml = showTags ? st.tags.slice(0, 4).map((t) => `<span>${esc(t)}</span>`).join("") : "";
       if (this.dispTags._h !== tagHtml) {
         this.dispTags.innerHTML = tagHtml;
         this.dispTags._h = tagHtml;
       }
-      if (st && this._justFound === st && (status === "live" || status === "connecting")) note = note || "New signal found";
-      if (st && this._swapped === st && (status === "live" || status === "connecting" || status === "static")) note = "The last station went off the air. Another drifted onto this frequency.";
+      if (st && this._justFound === st && (status2 === "live" || status2 === "connecting")) note = note || "New signal found";
+      if (st && this._swapped === st && (status2 === "live" || status2 === "connecting" || status2 === "static")) note = "The last station went off the air. Another drifted onto this frequency.";
       this.dispNote.textContent = note;
-      if ((status === "dead" || status === "lost") && !this.dispNote.contains(this.retry)) this.dispNote.append(" ", this.retry);
+      if ((status2 === "dead" || status2 === "lost") && !this.dispNote.contains(this.retry)) this.dispNote.append(" ", this.retry);
       const nFound = o.stations.filter((s2) => o.found[s2.uuid]).length;
       this.foundLabel.textContent = `${nFound} / ${o.stations.length} found`;
       this.seekBtns.forEach((b) => {
         b.disabled = nFound === 0 && !CONFIG.SHOW_UNFOUND_STATIONS;
       });
-      const sig = !st ? this.hint * 0.3 : status === "live" ? this.closeness : status === "buffering" ? this.closeness * 0.5 : 0.15 + this.closeness * 0.2;
-      const lit = Math.round(Math.max(0, Math.min(1, sig + (status === "live" ? (Math.random() - 0.5) * 0.06 : 0))) * this.sigSegs.length);
+      const sig = !st ? this.hint * 0.3 : status2 === "live" ? this.closeness : status2 === "buffering" ? this.closeness * 0.5 : 0.15 + this.closeness * 0.2;
+      const lit = Math.round(Math.max(0, Math.min(1, sig + (status2 === "live" ? (Math.random() - 0.5) * 0.06 : 0))) * this.sigSegs.length);
       this.sigSegs.forEach((e, j) => e.classList.toggle("on", j < lit));
       const sec = st ? o.lock[st.uuid] || 0 : 0;
       const k = Math.min(1, sec / CONFIG.LOCK_SECONDS);
       const litL = Math.floor(k * this.lockSegs.length + 1e-6);
       this.lockSegs.forEach((e, j) => {
         e.classList.toggle("on", j < litL);
-        e.classList.toggle("edge", j === litL && k < 1 && status === "live");
+        e.classList.toggle("edge", j === litL && k < 1 && status2 === "live");
       });
       const stamped = st && o.stamped.has(st.uuid);
       const owned = st && !stamped && o.collected.has(st.uuid);
-      const weak = status === "live" && this.closeness < CONFIG.LOCK_MIN_SIGNAL;
+      const weak = status2 === "live" && this.closeness < CONFIG.LOCK_MIN_SIGNAL;
       this.lockText.textContent = !st ? "Lock" : stamped ? "Stamped" : owned ? "Already in passport" : k >= 1 ? "Locked" : weak ? "Weak: fine-tune" : "Lock";
       this.lockSec.textContent = st && !stamped && !owned && k < 1 ? `${Math.floor(sec)} / ${CONFIG.LOCK_SECONDS} s` : "";
       const can = st && k >= 1 && !stamped && !owned && !o.dead[st.uuid];
@@ -2239,7 +2250,7 @@
       this.stampBtn.disabled = !can;
       this.stampBtn.firstChild.textContent = stamped ? "Stamped" : owned ? "In passport" : "Stamp";
       this.stampSub.textContent = can || stamped || owned || !st || o.dead[st.uuid] ? "" : `${Math.ceil(CONFIG.LOCK_SECONDS - sec)} s`;
-      const playing = st && this.tuned === st && (status === "live" || status === "buffering");
+      const playing = st && this.tuned === st && (status2 === "live" || status2 === "buffering");
       this.songBtn.disabled = !playing;
       this.favBtn.disabled = !playing || o.explorer;
       const fav = st && o.isFav(st);
@@ -2265,10 +2276,10 @@
   function heart(kind, itemFn, label = "") {
     const app2 = window.radioPassport;
     const b = h("button.heart", { type: "button" });
-    const paint = (on) => {
-      b.textContent = (on ? "\u2665" : "\u2661") + (label ? " " + label : "");
-      b.classList.toggle("on", on);
-      b.title = on ? "Remove from favorites" : "Add to favorites";
+    const paint = (on2) => {
+      b.textContent = (on2 ? "\u2665" : "\u2661") + (label ? " " + label : "");
+      b.classList.toggle("on", on2);
+      b.title = on2 ? "Remove from favorites" : "Add to favorites";
     };
     paint(app2 && app2.fav.has(kind, itemFn().id));
     b.addEventListener("click", (e) => {
@@ -2672,6 +2683,212 @@
     );
   }
 
+  // src/sync.js
+  var LS = "rp.sync";
+  var PUSH_EVERY_MS = 3e4;
+  var sess = load2();
+  var pushTimer = null;
+  var lastPushAt = 0;
+  var busy = false;
+  var hold = false;
+  var listeners = [];
+  var status = sess ? "idle" : "off";
+  function load2() {
+    try {
+      return JSON.parse(localStorage.getItem(LS)) || null;
+    } catch {
+      return null;
+    }
+  }
+  function keep() {
+    if (sess) localStorage.setItem(LS, JSON.stringify(sess));
+    else localStorage.removeItem(LS);
+  }
+  function setStatus(s2, extra = {}) {
+    status = s2;
+    for (const fn of listeners) fn({ status: s2, ...extra });
+  }
+  var enabled = () => !!(SYNC && SYNC.URL && SYNC.KEY);
+  var signedIn = () => enabled() && !!sess;
+  var account = () => sess && sess.user ? sess.user.email : "";
+  var lastSynced = () => sess && sess.syncedAt ? new Date(sess.syncedAt) : null;
+  var getStatus = () => status;
+  var on = (fn) => listeners.push(fn);
+  var onRemote = null;
+  var onConflict = null;
+  function hooks(h2) {
+    onRemote = h2.onRemote;
+    onConflict = h2.onConflict;
+  }
+  async function call(path, { method = "GET", body, auth = true, headers = {}, keepalive = false } = {}) {
+    const h2 = { apikey: SYNC.KEY, "Content-Type": "application/json", ...headers };
+    if (auth) h2.Authorization = "Bearer " + await token();
+    const res = await fetch(SYNC.URL.replace(/\/$/, "") + path, { method, headers: h2, body: body ? JSON.stringify(body) : void 0, keepalive });
+    const text = await res.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = text;
+    }
+    if (!res.ok) {
+      const msg = data && (data.msg || data.message || data.error_description || data.error) || `HTTP ${res.status}`;
+      const err = new Error(msg);
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+  function takeSession(d) {
+    const old = sess || {};
+    sess = { ...old, access_token: d.access_token, refresh_token: d.refresh_token, expires_at: Date.now() + (d.expires_in || 3600) * 1e3, user: { id: d.user.id, email: d.user.email } };
+    keep();
+  }
+  async function token() {
+    if (!sess) throw new Error("Not signed in");
+    if (Date.now() < sess.expires_at - 6e4) return sess.access_token;
+    try {
+      takeSession(await call("/auth/v1/token?grant_type=refresh_token", { method: "POST", body: { refresh_token: sess.refresh_token }, auth: false }));
+    } catch (e) {
+      if (e.status === 400 || e.status === 401) {
+        sess = null;
+        keep();
+        setStatus("off", { message: "Your sign-in expired. Sign in again to keep syncing." });
+      }
+      throw e;
+    }
+    return sess.access_token;
+  }
+  async function sendCode(email) {
+    await call("/auth/v1/otp", { method: "POST", body: { email, create_user: true }, auth: false });
+  }
+  async function verifyCode(email, code) {
+    takeSession(await call("/auth/v1/verify", { method: "POST", body: { type: "email", email, token: code.trim() }, auth: false }));
+    sess.syncedAt = null;
+    sess.remoteAt = null;
+    sess.hash = null;
+    keep();
+    await firstSync();
+  }
+  async function signOut() {
+    try {
+      await call("/auth/v1/logout", { method: "POST" });
+    } catch {
+    }
+    sess = null;
+    hold = false;
+    keep();
+    setStatus("off");
+  }
+  var summary = (s2) => ({ stamps: (s2.postcards || []).length, countries: new Set((s2.postcards || []).map((p) => p.cc)).size, miles: s2.miles || 0 });
+  var isBlank = (s2) => !(s2.postcards || []).length && !s2.milesLifetime && !s2.trip;
+  async function getRemote() {
+    const rows = await call(`/rest/v1/passports?select=data,updated_at&user_id=eq.${sess.user.id}`);
+    return rows && rows[0] ? rows[0] : null;
+  }
+  async function push({ leaving = false } = {}) {
+    if (!signedIn() || busy || hold) return;
+    const json = JSON.stringify(getState()), h2 = hashStr(json);
+    if (h2 === sess.hash) return;
+    busy = true;
+    setStatus("syncing");
+    try {
+      const at = (/* @__PURE__ */ new Date()).toISOString();
+      const rows = await call("/rest/v1/passports?on_conflict=user_id", {
+        method: "POST",
+        keepalive: leaving && json.length < 6e4,
+        headers: { Prefer: "resolution=merge-duplicates,return=representation" },
+        body: [{ user_id: sess.user.id, data: JSON.parse(json), updated_at: at }]
+      });
+      sess.remoteAt = rows && rows[0] ? rows[0].updated_at : at;
+      sess.hash = h2;
+      sess.syncedAt = Date.now();
+      keep();
+      lastPushAt = Date.now();
+      setStatus("synced");
+    } catch (e) {
+      setStatus(navigator.onLine === false ? "offline" : "error", { message: e.message });
+    } finally {
+      busy = false;
+    }
+  }
+  function adopt(row) {
+    const s2 = onRemote ? onRemote(row.data) : replaceState(row.data);
+    sess.remoteAt = row.updated_at;
+    sess.hash = hashStr(JSON.stringify(s2 || getState()));
+    sess.syncedAt = Date.now();
+    keep();
+    setStatus("synced");
+  }
+  async function firstSync() {
+    setStatus("syncing");
+    const remote = await getRemote();
+    const local = getState();
+    if (!remote) return push();
+    if (isBlank(local)) return adopt(remote);
+    if (JSON.stringify(remote.data) === JSON.stringify(local)) {
+      sess.remoteAt = remote.updated_at;
+      sess.hash = hashStr(JSON.stringify(local));
+      sess.syncedAt = Date.now();
+      keep();
+      return setStatus("synced");
+    }
+    return resolve(remote, true);
+  }
+  async function resolve(remote, first) {
+    hold = true;
+    setStatus("choose");
+    const choice = onConflict ? await onConflict({ here: summary(getState()), there: summary(remote.data), thereAt: remote.updated_at, first }) : "here";
+    if (!choice) return;
+    hold = false;
+    if (choice === "there") adopt(remote);
+    else {
+      sess.hash = null;
+      keep();
+      await push();
+    }
+  }
+  async function check() {
+    if (!signedIn() || busy) return;
+    try {
+      busy = true;
+      setStatus("syncing");
+      const remote = await getRemote();
+      busy = false;
+      const localChanged = hashStr(JSON.stringify(getState())) !== sess.hash;
+      if (!remote) return push();
+      if (remote.updated_at === sess.remoteAt) {
+        setStatus("synced");
+        return localChanged ? push() : void 0;
+      }
+      if (!localChanged) return adopt(remote);
+      return resolve(remote, false);
+    } catch (e) {
+      busy = false;
+      setStatus(navigator.onLine === false ? "offline" : "error", { message: e.message });
+    }
+  }
+  var syncNow = async () => {
+    await check();
+    await push();
+  };
+  onSave(() => {
+    if (!signedIn() || pushTimer) return;
+    pushTimer = setTimeout(() => {
+      pushTimer = null;
+      push();
+    }, Math.max(3e3, PUSH_EVERY_MS - (Date.now() - lastPushAt)));
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!signedIn()) return;
+    if (document.visibilityState === "hidden") {
+      clearTimeout(pushTimer);
+      pushTimer = null;
+      push({ leaving: true });
+    } else check();
+  });
+  window.addEventListener("online", () => signedIn() && check());
+
   // src/main.js
   var S = getState();
   var app = { map: null, tuner: null, holidaysToday: {}, replaying: null, tab: "radio" };
@@ -2897,11 +3114,11 @@
   }
   var MS = "mediaSession" in navigator ? navigator.mediaSession : null;
   var lockKey = "";
-  function lockScreen(st, hidden, status) {
+  function lockScreen(st, hidden, status2) {
     if (!MS) return;
-    const playing = status === "live" || status === "buffering" || status === "connecting";
+    const playing = status2 === "live" || status2 === "buffering" || status2 === "connecting";
     try {
-      MS.playbackState = playing ? "playing" : status === "paused" ? "paused" : "none";
+      MS.playbackState = playing ? "playing" : status2 === "paused" ? "paused" : "none";
     } catch {
     }
     const c = st && byCC[st.cc];
@@ -3200,6 +3417,19 @@
       h("div.stats3", h("div", h("b", S.postcards.length), h("span", "stamps")), h("div", h("b", countries2), h("span", "countries")), h("div", h("b", `${done}/${SETS.length}`), h("span", "sets"))),
       h("button.btn.ghost.wide", { on: { click: () => openAlbum(app) } }, "Open passport")
     ));
+    if (enabled() && !signedIn() && S.postcards.length >= 5 && !S.settings.syncHintDismissed) {
+      s2.append(h(
+        "div.block.install-card.sync-card",
+        h("button.modal-x", { title: "No thanks", "aria-label": "No thanks", on: { click: () => {
+          S.settings.syncHintDismissed = true;
+          save();
+          renderInfo();
+        } } }, "\u2715"),
+        h("div.block-head", "Play on more than one device?"),
+        h("p.dim.small", "Optional: sign in with your email to keep this passport in step on your phone and computer. Everything works the same without it."),
+        h("button.btn.wide", { on: { click: () => openSettings("sync") } }, "Set up sync")
+      ));
+    }
     const how = installMode();
     if (S.postcards.length && !S.settings.installHintDismissed && (how === "prompt" || how === "ios")) {
       s2.append(h(
@@ -3884,6 +4114,7 @@
         h("button.btn.ghost", { on: { click: () => file.click() } }, "Import passport"),
         file
       ),
+      syncSection(() => m),
       h("h3", "Housekeeping"),
       h(
         "div.row",
@@ -3907,6 +4138,149 @@
       h("h3", "About"),
       h("p.dim.small", "Every station is a real live stream listed in the community-run Radio Browser directory. Streams that don't start become \u201Cdead signals\u201D and play static. Nothing is simulated.")
     ], { cls: "settings" });
+    if (focus === "sync") {
+      const sb = m.el.querySelector(".sync-box");
+      if (sb) setTimeout(() => {
+        sb.scrollIntoView({ block: "start" });
+        const i = sb.querySelector("input");
+        if (i) i.focus({ preventScroll: true });
+      }, 50);
+    }
+  }
+  function loadPassport(data) {
+    if (app.tuner) {
+      app.tuner.destroy();
+      app.tuner = null;
+    }
+    audio.stopAll();
+    S = replaceState(data);
+    setTempUnit(S.settings.units);
+    applyTheme();
+    buildLayout();
+    return S;
+  }
+  hooks({
+    onRemote: (data) => {
+      const s2 = loadPassport(data);
+      toast(`Updated from your other device: ${s2.postcards.length} stamps.`);
+      return s2;
+    },
+    onConflict: ({ here, there, thereAt, first }) => new Promise((res) => {
+      let done = false;
+      const pick = (v) => {
+        done = true;
+        m.close();
+        res(v);
+      };
+      const card = (title, x, when) => h(
+        "div.sync-copy",
+        h("b", title),
+        h("div.stats3", h("div", h("b", x.stamps), h("span", "stamps")), h("div", h("b", x.countries), h("span", "countries")), h("div", h("b", fmt(x.miles)), h("span", "miles"))),
+        h("div.dim.small", when)
+      );
+      const m = modal([
+        h("h2", first ? "Which passport do you want to keep?" : "Your passport changed in two places"),
+        h("p.dim", first ? "This device and your account each have a passport. Pick the one to keep on both. The other one is replaced." : "You played here and on another device since the last sync. Pick the one to keep on both. The other one is replaced."),
+        h("div.sync-choice", card("This device", here, "On this device now"), card("Your account", there, "Last synced " + new Date(thereAt).toLocaleString())),
+        h("p.dim.small", "Not sure? Close this and use Export passport first to keep a copy. Nothing syncs until you choose."),
+        h(
+          "div.row.end",
+          h("button.btn", { on: { click: () => pick("there") } }, "Keep the account's"),
+          h("button.btn.primary", { on: { click: () => pick("here") } }, "Keep this device's")
+        )
+      ], { cls: "small", onClose: () => {
+        if (!done) res(null);
+      } });
+    })
+  });
+  on(() => {
+    if (signedIn() && document.querySelector(".sync-card")) renderInfo();
+  });
+  var SYNC_TEXT = { synced: "Up to date", syncing: "Syncing\u2026", offline: "Offline: will sync when you're back online", error: "Couldn't reach the sync server; will try again", choose: "Waiting for you to pick a passport", idle: "", off: "" };
+  function syncSection(getModal) {
+    if (!enabled()) return null;
+    const box = h("div.sync-box");
+    const draw = () => {
+      if (signedIn()) {
+        const last = lastSynced();
+        box.replaceChildren(
+          h("h3", "Sync across devices"),
+          h("p.dim", "Signed in as ", h("b", account()), ". This passport is kept in step on every device where you sign in with this email."),
+          h("p.small.sync-status", [SYNC_TEXT[getStatus()], last ? "last synced " + last.toLocaleString() : ""].filter(Boolean).join(" \xB7 ")),
+          h(
+            "div.row",
+            h("button.btn", { on: { click: async () => {
+              await syncNow();
+              draw();
+            } } }, "Sync now"),
+            h("button.btn.ghost", { on: { click: async () => {
+              if (!await confirmBox("Sign out?", "Your passport stays on this device. It just stops syncing.", "Sign out")) return;
+              await signOut();
+              draw();
+            } } }, "Sign out")
+          )
+        );
+        return;
+      }
+      const email = h("input.text-input", { type: "email", placeholder: "you@example.com", autocomplete: "email", inputmode: "email" });
+      const code = h("input.text-input", { type: "text", placeholder: "6-digit code", autocomplete: "one-time-code", inputmode: "numeric", maxlength: 10 });
+      const msg = h("p.small.dim.sync-msg");
+      const step2 = h(
+        "div.sync-step",
+        { style: { display: "none" } },
+        h("p.dim.small", "Check your email for a 6-digit code and type it here. It can take a minute; look in spam too."),
+        h("div.row", code, h("button.btn.primary", { on: { click: () => verify() } }, "Sign in"))
+      );
+      const sendBtn = h("button.btn", { on: { click: () => send() } }, "Email me a code");
+      async function send() {
+        const v = email.value.trim();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) {
+          msg.textContent = "That email address doesn't look right.";
+          return;
+        }
+        sendBtn.disabled = true;
+        msg.textContent = "Sending\u2026";
+        try {
+          await sendCode(v);
+          msg.textContent = `Code sent to ${v}.`;
+          step2.style.display = "";
+          sendBtn.textContent = "Send again";
+          code.focus();
+        } catch (e) {
+          msg.textContent = "Couldn't send the code: " + e.message;
+        }
+        sendBtn.disabled = false;
+      }
+      async function verify() {
+        if (!code.value.trim()) return;
+        msg.textContent = "Signing in\u2026";
+        try {
+          await verifyCode(email.value.trim(), code.value);
+          toast("Signed in. Your passport now syncs.");
+          if (box.isConnected) draw();
+        } catch (e) {
+          msg.textContent = /expired|invalid/i.test(e.message) ? "That code didn't work. Check it, or send a new one." : "Couldn't sign in: " + e.message;
+        }
+      }
+      code.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") verify();
+      });
+      email.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") send();
+      });
+      box.replaceChildren(
+        h("h3", "Sync across devices (optional)"),
+        h("p.dim", "Sign in with your email to keep one passport on your phone, tablet and computer. No password: you get a code by email. You never need an account to play."),
+        h("div.row", email, sendBtn),
+        step2,
+        msg
+      );
+    };
+    draw();
+    on(() => {
+      if (box.isConnected && signedIn()) draw();
+    });
+    return box;
   }
   function storageLine() {
     const last = S.lastExport ? new Date(S.lastExport) : null;
@@ -3915,6 +4289,7 @@
   }
   function boot() {
     buildLayout();
+    check();
     if (S.trip && S.trip.current) {
       toast(`Welcome back! Your trip is still on.`);
     }

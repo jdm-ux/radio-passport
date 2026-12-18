@@ -780,3 +780,16 @@ button.fav-row:hover { border-color: var(--accent); background: var(--panel-2); 
 @media (hover: none) { .pc:hover, .fav-art:hover { transform: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 @media (display-mode: standalone) { body { overscroll-behavior-y: none; } }
+
+/* ── optional sync ───────────────────────────────────────── */
+.sync-box .row { flex-wrap: wrap; }
+.sync-box .text-input { font: inherit; color: var(--text); border: 1px solid var(--line-2); border-radius: var(--r); padding: .45rem .6rem; flex: 1 1 200px; min-width: 0; min-height: 38px; background: var(--panel); border-color: var(--line-2); }
+.sync-box .text-input::placeholder { color: var(--faint); }
+.sync-msg:empty { display: none; }
+.sync-choice { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .7rem; margin: .8rem 0; }
+.sync-copy { display: grid; gap: .45rem; padding: .7rem; border: 1px solid var(--line-2); background: var(--panel-2); }
+.sync-copy > b { font-family: var(--cond); font-size: 1.1rem; letter-spacing: .02em; }
+@media (max-width: 520px) { .sync-choice { grid-template-columns: 1fr; } }
+.sync-copy .stats3 b { font-size: 1.2rem; }
+.sync-copy .stats3 > div { padding: 4px 6px; min-width: 0; }
+.sync-copy .stats3 span { font-size: .56rem; letter-spacing: .04em; }
