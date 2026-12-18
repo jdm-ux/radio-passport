@@ -1,5 +1,5 @@
 // The world map: SVG, pan/zoom, region locks, markers, night shading, pick mode.
-import { COUNTRIES, MAP_W, MAP_H, LAT_TOP, LAT_BOT } from './worlddata.js';
+import { COUNTRIES, MAP_W, MAP_H, LAT_TOP, LAT_BOT, BORDERS } from './worlddata.js';
 import { REGIONS } from './config.js';
 import { h, flag } from './ui.js';
 
@@ -7,7 +7,9 @@ const NS = 'http://www.w3.org/2000/svg';
 const s = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
 const MIN_W = 16; // closest zoom (map units across), enough to pick out the Vatican
 const px = lng => (lng + 180) / 360 * MAP_W;
-const py = lat => (LAT_TOP - lat) / (LAT_TOP - LAT_BOT) * MAP_H;
+// Miller cylindrical, as in tools/gen-world.js
+const miller = lat => 1.25 * Math.log(Math.tan(Math.PI / 4 + 0.4 * Math.max(-89, Math.min(89, lat)) * Math.PI / 180));
+const py = lat => (miller(LAT_TOP) - miller(lat)) * MAP_W / (2 * Math.PI);
 export const byCC = Object.fromEntries(COUNTRIES.map(c => [c.cc, c]));
 
 // ── sun ──────────────────────────────────────────────────────
@@ -54,7 +56,8 @@ export class WorldMap {
     this.gMarks = s('g', { class: 'marks', id: 'rp-marks' });
     this.gLabels = s('g', { class: 'labels' });
     this.gFlight = s('g', { class: 'flight' });
-    this.svg.append(grat, this.gCountries, this.gNight, this.gDots, this.gMarks);
+    this.gBorders = s('path', { class: 'borders', d: BORDERS });  // each border drawn once
+    this.svg.append(grat, this.gCountries, this.gBorders, this.gNight, this.gDots, this.gMarks);
 
     this.els = {};
     for (const c of COUNTRIES) {
@@ -83,7 +86,7 @@ export class WorldMap {
       const cs = this.gCountries.cloneNode(true), ds = this.gDots.cloneNode(true);
       for (const e of [...cs.children, ...ds.children]) if (!e.classList.contains('dot-hit')) this.els[e.dataset.cc].push(e);
       this.allDots.push(...ds.children);
-      g.append(grat.cloneNode(true), cs, s('use', { href: '#rp-night' }), ds, s('use', { href: '#rp-marks' }));
+      g.append(grat.cloneNode(true), cs, this.gBorders.cloneNode(), s('use', { href: '#rp-night' }), ds, s('use', { href: '#rp-marks' }));
       this.svg.append(g);
     }
     this.svg.append(this.gLabels, this.gFlight);

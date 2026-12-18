@@ -104,13 +104,13 @@ along the bottom (click one to glide back to it).
 **Two looks:** dark (amber display) and light (air mail). It follows your device's setting; switch
 with the sun/moon button at the top, or in Settings.
 
-**The map:** borders stay sharp at any zoom, country names appear as you zoom in, and tiny countries
+**The map:** a Miller projection, so northern countries keep a natural shape; borders are drawn once and stay sharp at any zoom, country names appear as you zoom in, and tiny countries
 (the Vatican, Monaco, island nations) show as rings that are easy to tap. Type in **Find a country**
 to jump straight to one. The map wraps around like a globe: drag past the edge and you keep going, so
 Tokyo → Los Angeles flies east across the Pacific. Temperatures show in °F; switch to °C in Settings.
 
 **On a phone:** the app has tabs at the bottom: **Radio**, **Map**, **Passport**, **Shop**. On the
-Radio tab the band stands upright on the left: drag it up and down to tune (finger drags move the
+Radio tab the band stands upright on the right (switch to the left in Settings → Dial side): drag it up and down to tune (finger drags move the
 needle finely), and **Stamp** sits right above your thumb. Swipe left or right to turn passport pages,
 and use your phone's volume buttons.
 

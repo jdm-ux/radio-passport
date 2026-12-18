@@ -243,9 +243,10 @@ select, input[type="search"], textarea { font: inherit; color: var(--text); back
 .worldmap.dragging { cursor: grabbing; }
 .sea { fill: var(--sea); }
 .graticule line { stroke: var(--grat); stroke-width: 1px; vector-effect: non-scaling-stroke; }
-.country { fill: var(--land); stroke: var(--border); stroke-width: .9px; vector-effect: non-scaling-stroke; stroke-linejoin: round; cursor: pointer; }
+.country { fill: var(--land); stroke: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; cursor: pointer; }
+.borders { fill: none; stroke: var(--border); stroke-width: 1px; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
 .country:hover { fill: var(--land-hi); }
-.country.locked { fill: var(--locked); stroke: var(--locked-border); }
+.country.locked { fill: var(--locked); }
 .country.visited { fill: var(--visited); }
 .country.featured { stroke: var(--featured); stroke-width: 2px; }
 .country.holiday { stroke-dasharray: 3 2; }
@@ -802,3 +803,32 @@ button.fav-row:hover { border-color: var(--accent); background: var(--panel-2); 
 form.sync-box .text-input { flex: 1 1 200px; }
 .listen-list { display: grid; gap: 4px; margin: .2rem 0 .8rem; }
 .listen-row { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; font-size: .85rem; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+
+/* ── phones: easy close buttons, clear of the status bar, dial on either side ── */
+@media (max-width: 899px) {
+  /* a little breathing room under the clock / status bar */
+  .top { padding-top: calc(.5rem + env(safe-area-inset-top) + 6px); }
+  .modal-x, .install-card .modal-x {
+    width: 44px; height: 44px; font-size: 1.25rem; top: 8px; right: 8px;
+    display: grid; place-items: center; color: var(--text); background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 50%;
+  }
+  .install-card .modal-x { width: 36px; height: 36px; font-size: 1rem; top: 4px; right: 4px; }
+  .install-card .block-head { padding-right: 40px; }
+  /* full-screen sheets start below the status bar */
+  .postcard-modal, .album-modal { padding-top: calc(env(safe-area-inset-top) + .5rem); }
+  .stamp-modal { padding-top: calc(env(safe-area-inset-top) + 3.6rem); }
+  .album-tabs { margin-top: 3.2rem; }
+  .postcard-modal .modal-x, .album-modal > .modal-x, .stamp-modal .modal-x { top: calc(env(safe-area-inset-top) + 8px); right: 10px; color: var(--text); }
+  .postcard-modal .postcard-full { margin-top: 3.2rem; }
+  .modal { padding-top: 1.1rem; }
+  .modal > h2:first-of-type { padding-right: 48px; }
+
+  /* dial on the right (the default): away from the iPhone's volume buttons and the edge-swipe "back" gesture */
+  body.dial-right .console { grid-template-columns: minmax(0, 1fr) 74px; grid-template-areas: "lcd band" "presets band" "side band"; }
+  body.dial-right .tick::after { right: auto; left: 0; }
+  body.dial-right .tick span { left: auto; right: 7px; }
+  body.dial-right .marker { right: auto; left: 20px; flex-direction: row-reverse; }
+  body.dial-right .needle::before { right: auto; left: 0; }
+  body.dial-right .band-msg { transform: translate(-50%, -50%) rotate(90deg); }
+}
+@media (max-width: 380px) { body.dial-right .console { grid-template-columns: minmax(0, 1fr) 64px; } }

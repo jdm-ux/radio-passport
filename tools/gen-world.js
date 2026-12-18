@@ -1,10 +1,16 @@
 // Regenerates src/worlddata.js (then rebuild js/game.js, see README). Usage (from the project folder):
-//   npm install --no-save world-atlas@2 world-countries@5 topojson-client@3 && node tools/gen-world.js
-const tj=require('topojson-client');
+//   npm install --no-save world-atlas@2 world-countries@5 topojson-client@3 topojson-simplify@3 && node tools/gen-world.js
+// Miller cylindrical projection: straight edges (so the map can wrap across the Pacific) with far less
+// sideways stretch in the north than a plain lat/long grid. The topology is simplified once, on shared
+// arcs, so neighbours keep identical borders, and borders are drawn once as a single mesh (BORDERS).
+const tj=require('topojson-client'), ts=require('topojson-simplify');
 const countries=require('world-countries/countries.json');
-const topo=require('world-atlas/countries-50m.json');
-const W=1000, LAT_TOP=84, LAT_BOT=-58, H=Math.round(W*(LAT_TOP-LAT_BOT)/360);
-const px=lng=>(lng+180)/360*W, py=lat=>(LAT_TOP-lat)/(LAT_TOP-LAT_BOT)*H;
+let topo=require('world-atlas/countries-50m.json');
+topo=ts.simplify(ts.presimplify(topo), 0.008);   // drop detail under ~0.004 square degrees, on shared arcs
+const W=1000, LAT_TOP=84, LAT_BOT=-58;
+const miller=lat=>1.25*Math.log(Math.tan(Math.PI/4+0.4*lat*Math.PI/180));
+const K=W/(2*Math.PI), H=Math.round((miller(LAT_TOP)-miller(LAT_BOT))*K);
+const px=lng=>(lng+180)/360*W, py=lat=>(miller(LAT_TOP)-miller(Math.max(LAT_BOT,Math.min(LAT_TOP,lat))))*K;
 const REGION=(r,s)=>{
   if(r==='Europe')return 'europe';
   if(s==='Eastern Asia')return 'eastasia';
@@ -18,6 +24,7 @@ const REGION=(r,s)=>{
   if(r==='Oceania')return 'oceania';
   return null;
 };
+const f2=v=>(Math.round(v*100)/100).toString();
 const byNum={};countries.forEach(c=>{if(c.ccn3)byNum[String(+c.ccn3)]=c;});
 const geo=tj.feature(topo,topo.objects.countries);
 const paths={};
@@ -40,9 +47,8 @@ for(const f of geo.features){
   const areas=pr.map(p=>ringArea(p[0])); const max=Math.max(...areas);
   let d='';
   pr.forEach((poly,i)=>{ if(areas[i]<0.08 && areas[i]<max) return;
-    poly.forEach(ring=>{ let last=null, s='';
-      let lx=1e9,ly=1e9,n=0; ring.forEach(([x,y],j)=>{ if(j<ring.length-1 && Math.hypot(x-lx,y-ly)<0.7)return; lx=x;ly=y;n++; s+=(s?'L':'M')+x.toFixed(1)+','+y.toFixed(1); }); if(n<3)s='';
-      if(s) d+=s+'Z'; });
+    poly.forEach(ring=>{ if(ring.length<4)return;
+      d+=ring.slice(0,-1).map(([x,y],j)=>(j?'L':'M')+f2(x)+','+f2(y)).join('')+'Z'; });
   });
   paths[c.cca2]=(paths[c.cca2]||'')+d;
 }
@@ -54,11 +60,19 @@ for(const c of countries){
     langs:Object.values(c.languages||{}),flag:c.flag,area:c.area||0,
     x:+px(lng).toFixed(1),y:+py(lat).toFixed(1),d:paths[c.cca2]||''});
 }
+// borders between two countries, each drawn once; lines that jump the antimeridian are split
+let borders='';
+for(const line of tj.mesh(topo,topo.objects.countries,(a,b)=>a!==b).coordinates){
+  let prev=null;
+  for(const [lng,lat] of line){ const x=px(lng), y=py(lat);
+    borders+=(prev&&Math.abs(x-prev)<W/2?'L':'M')+f2(x)+','+f2(y); prev=x; }
+}
 const small=out.filter(o=>!o.d||o.area<2600).map(o=>o.cc);
 require('fs').writeFileSync(require('path').join(__dirname,'..','src','worlddata.js'),
 `// Generated from world-atlas (Natural Earth 1:50m, public domain) + world-countries (ODbL).
-// Equirectangular projection, viewBox 0 0 ${W} ${H}. Do not edit by hand.
-export const MAP_W=${W}, MAP_H=${H}, LAT_TOP=${LAT_TOP}, LAT_BOT=${LAT_BOT};
+// Miller cylindrical projection, viewBox 0 0 ${W} ${H}. Do not edit by hand.
+export const MAP_W=${W}, MAP_H=${H}, LAT_TOP=${LAT_TOP}, LAT_BOT=${LAT_BOT}, PROJECTION='miller';
 export const COUNTRIES=${JSON.stringify(out)};
+export const BORDERS=${JSON.stringify(borders)};
 `);
 console.log(out.length,'countries; no path:',out.filter(o=>!o.d).map(o=>o.cc).join(' '),'\nsmall:',small.length);

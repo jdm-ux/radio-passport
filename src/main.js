@@ -38,6 +38,7 @@ const themeNow = () => S.settings.theme === 'dark' || S.settings.theme === 'ligh
 function applyTheme() {
   const t = themeNow();
   document.documentElement.dataset.theme = t;
+  document.body.classList.toggle('dial-right', S.settings.dialSide !== 'left');
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.content = t === 'dark' ? '#15120d' : '#f3f1eb'; // same as the header, so the top edge is one clean colour
   if (app.themeBtn) { app.themeBtn.innerHTML = ''; app.themeBtn.append(icon(t === 'dark' ? 'sun' : 'moon')); app.themeBtn.title = t === 'dark' ? 'Light mode' : 'Dark mode'; }
@@ -940,9 +941,12 @@ function openSettings() {
     h('option', { value: 'F', selected: S.settings.units !== 'C' }, '°F (Fahrenheit)'), h('option', { value: 'C', selected: S.settings.units === 'C' }, '°C (Celsius)'));
   const theme = h('select', { on: { change: e => { S.settings.theme = e.target.value; store.save(); applyTheme(); } } },
     ...[['auto', 'Match my device'], ['dark', 'Dark: receiver'], ['light', 'Light: air mail']].map(([v, t]) => h('option', { value: v, selected: (S.settings.theme || 'auto') === v }, t)));
+  const dialSide = h('select', { on: { change: e => { S.settings.dialSide = e.target.value; store.save(); applyTheme(); } } },
+    ...[['right', 'Right (right thumb)'], ['left', 'Left (left thumb)']].map(([v, t]) => h('option', { value: v, selected: (S.settings.dialSide || 'right') === v }, t)));
   const m = modal([
     h('h2', 'Settings & backup'),
     h('label.toggle.units', h('div', h('b', 'Look'), h('div.dim', 'Dark amber or light air mail.')), theme),
+    isPhone() ? h('label.toggle.units', h('div', h('b', 'Dial side'), h('div.dim', 'Which edge of the screen the tuning band sits on.')), dialSide) : null,
     h('label.toggle.units', h('div', h('b', 'Temperature'), h('div.dim', 'For weather on the radio and on your postcards.')), units),
     h('label.toggle', explorer, h('div', h('b', 'Explorer Mode'), h('div.dim', 'Adds “Mystery flights”: you land somewhere unknown, listen, and guess the country on the map for bonus miles before stamping.'))),
     h('h3', 'App'),
