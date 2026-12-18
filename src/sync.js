@@ -12,16 +12,18 @@ let pushTimer = null, lastPushAt = 0, busy = false;
 let hold = false;   // both copies changed and the player hasn't picked one yet: upload nothing
 const listeners = [];
 let status = sess ? 'idle' : 'off';
+let lastError = '';
 
 function load() { try { return JSON.parse(localStorage.getItem(LS)) || null; } catch { return null; } }
 function keep() { if (sess) localStorage.setItem(LS, JSON.stringify(sess)); else localStorage.removeItem(LS); }
-function setStatus(s, extra = {}) { status = s; for (const fn of listeners) fn({ status: s, ...extra }); }
+function setStatus(s, extra = {}) { status = s; lastError = s === 'error' ? (extra.message || '') : ''; for (const fn of listeners) fn({ status: s, ...extra }); }
 
 export const enabled = () => !!(SYNC && SYNC.URL && SYNC.KEY);
 export const signedIn = () => enabled() && !!sess;
 export const account = () => sess && sess.user ? sess.user.email : '';
 export const lastSynced = () => sess && sess.syncedAt ? new Date(sess.syncedAt) : null;
 export const getStatus = () => status;
+export const getError = () => lastError;
 export const on = fn => listeners.push(fn);
 let onRemote = null, onConflict = null;
 /** The game tells sync how to load a passport from elsewhere, and how to ask which copy to keep. */
@@ -35,7 +37,7 @@ async function call(path, { method = 'GET', body, auth = true, headers = {}, kee
   let data = null; try { data = text ? JSON.parse(text) : null; } catch { data = text; }
   if (!res.ok) {
     const msg = (data && (data.msg || data.message || data.error_description || data.error)) || `HTTP ${res.status}`;
-    const err = new Error(msg); err.status = res.status; throw err;
+    const err = new Error(`${msg} (${res.status}${data && data.code ? ', ' + data.code : ''})`); err.status = res.status; throw err;
   }
   return data;
 }
@@ -60,7 +62,8 @@ async function token() {
 async function started(d) {
   takeSession(d);
   sess.syncedAt = null; sess.remoteAt = null; sess.hash = null; keep();
-  await firstSync();
+  try { await firstSync(); }   // signed in either way; a sync problem shows in Settings and retries later
+  catch (e) { setStatus(navigator.onLine === false ? 'offline' : 'error', { message: e.message }); }
 }
 export async function signIn(email, password) {
   await started(await call('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password }, auth: false }));

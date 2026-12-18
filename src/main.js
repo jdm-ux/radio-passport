@@ -1008,7 +1008,7 @@ sync.hooks({
 
 sync.on(() => { if (sync.signedIn() && document.querySelector('.sync-card')) renderInfo(); });
 
-const SYNC_TEXT = { synced: 'Up to date', syncing: 'Syncing…', offline: 'Offline: will sync when you\'re back online', error: 'Couldn\'t reach the sync server; will try again', choose: 'Waiting for you to pick a passport', idle: '', off: '' };
+const SYNC_TEXT = { synced: 'Up to date', syncing: 'Syncing…', offline: 'Offline: will sync when you\'re back online', error: 'Sync hit a problem; it will keep trying', choose: 'Waiting for you to pick a passport', idle: '', off: '' };
 function syncSection(getModal) {
   if (!sync.enabled()) return null;
   const box = h('div.sync-box');
@@ -1019,6 +1019,7 @@ function syncSection(getModal) {
         h('h3', 'Sync across devices'),
         h('p.dim', 'Signed in as ', h('b', sync.account()), '. This passport is kept in step on every device where you sign in with this email.'),
         h('p.small.sync-status', [SYNC_TEXT[sync.getStatus()], last ? 'last synced ' + last.toLocaleString() : ''].filter(Boolean).join(' · ')),
+        sync.getError() ? h('p.small.dim.sync-err', 'Server said: ', h('code', sync.getError())) : null,
         h('div.row',
           h('button.btn', { on: { click: async () => { await sync.syncNow(); draw(); } } }, 'Sync now'),
           h('button.btn.ghost', { on: { click: async () => {
