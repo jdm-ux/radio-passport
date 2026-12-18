@@ -101,7 +101,7 @@ const INKS = {
 // The key is the project's public (anon / publishable) key: it is meant to sit in web pages.
 const SYNC = {
   URL: 'https://youovzrihkosdwzgrlcz.supabase.co',
-  KEY: '',   // the project's anon / publishable key
+  KEY: 'sb_publishable_AW7sGmvlEe_nyI_L8h3DcQ_dko7AFjr',   // public by design: row-level security protects the data
 };
 
 // Handed to the game code (src/ → js/game.js).
