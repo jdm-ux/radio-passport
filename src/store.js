@@ -15,7 +15,7 @@ function defaults() {
     upgrades: { tickets: 0, dial: 0, scanner: 0, ferry: 0, charm: 0 },
     regions: Object.keys(REGIONS).filter(r => REGIONS[r].start),
     cosmetics: { cover: 'navy', ink: 'red', ownedCovers: ['navy'], ownedInks: ['red'] },
-    settings: { volume: 0.7, muted: false, explorer: false, units: 'F', installHintDismissed: false, theme: 'auto', syncHintDismissed: false, dialSide: 'right' },
+    settings: { volume: 0.7, muted: false, explorer: false, units: 'F', installHintDismissed: false, theme: 'auto', syncHintDismissed: false, dialSide: 'right', tuneHintSeen: false },
     dailyVisits: [],               // dates (YYYY-MM-DD) on which the featured country was stamped
     trip: null,                    // current trip (see main.js)
     favorites: { stations: [], art: [], places: [] }, // ♥ saved things (see main.js)
@@ -104,11 +104,31 @@ export async function sharePassport() {
   return 'downloaded';
 }
 
+// ── replaced copies ──────────────────────────────────────────
+// Whenever a whole passport is swapped out (sync picked the other copy, a file was imported, a
+// reset), the old one is kept here for 30 days so it can be restored. Up to 3, newest first.
+const KEEP_KEY = 'rp.replaced', KEEP_DAYS = 30, KEEP_MAX = 3;
+const fresh = x => x && Date.now() - Date.parse(x.at) < KEEP_DAYS * 864e5;
+export function listReplaced() {
+  try { return (JSON.parse(localStorage.getItem(KEEP_KEY)) || []).filter(fresh); } catch { return []; }
+}
+const worthKeeping = s => s && ((s.postcards || []).length || s.milesLifetime || s.miles);
+export function keepReplaced(s, why) {
+  if (!worthKeeping(s)) return;
+  const item = { at: new Date().toISOString(), why, state: JSON.parse(JSON.stringify(s)) };
+  const tries = [[item, ...listReplaced()].slice(0, KEEP_MAX), [item]];  // if storage is full, keep just the newest
+  for (const L of tries) { try { localStorage.setItem(KEEP_KEY, JSON.stringify(L)); return; } catch { /* next */ } }
+}
+export function dropReplaced(at) {
+  try { localStorage.setItem(KEEP_KEY, JSON.stringify(listReplaced().filter(x => x.at !== at))); } catch { /* ignore */ }
+}
+
 export async function importPassport(file) {
   const text = await file.text();
   const data = JSON.parse(text);
   const s = data && data.app === 'radio-passport' ? data.state : data;
   if (!s || !Array.isArray(s.postcards) || typeof s.miles !== 'number') throw new Error('This file does not look like a Radio Passport backup.');
+  keepReplaced(state, 'Before importing a file');
   state = migrate(s);
   save();
   return state;
@@ -124,6 +144,7 @@ export async function askPersistentStorage() {
 }
 
 export function resetPassport() {
+  keepReplaced(state, 'Before the reset');
   state = defaults();
   save();
   return state;

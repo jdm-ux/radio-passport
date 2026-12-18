@@ -19,7 +19,7 @@
       upgrades: { tickets: 0, dial: 0, scanner: 0, ferry: 0, charm: 0 },
       regions: Object.keys(REGIONS).filter((r) => REGIONS[r].start),
       cosmetics: { cover: "navy", ink: "red", ownedCovers: ["navy"], ownedInks: ["red"] },
-      settings: { volume: 0.7, muted: false, explorer: false, units: "F", installHintDismissed: false, theme: "auto", syncHintDismissed: false, dialSide: "right" },
+      settings: { volume: 0.7, muted: false, explorer: false, units: "F", installHintDismissed: false, theme: "auto", syncHintDismissed: false, dialSide: "right", tuneHintSeen: false },
       dailyVisits: [],
       // dates (YYYY-MM-DD) on which the featured country was stamped
       trip: null,
@@ -120,11 +120,42 @@
     exportPassport();
     return "downloaded";
   }
+  var KEEP_KEY = "rp.replaced";
+  var KEEP_DAYS = 30;
+  var KEEP_MAX = 3;
+  var fresh = (x) => x && Date.now() - Date.parse(x.at) < KEEP_DAYS * 864e5;
+  function listReplaced() {
+    try {
+      return (JSON.parse(localStorage.getItem(KEEP_KEY)) || []).filter(fresh);
+    } catch {
+      return [];
+    }
+  }
+  var worthKeeping = (s2) => s2 && ((s2.postcards || []).length || s2.milesLifetime || s2.miles);
+  function keepReplaced(s2, why) {
+    if (!worthKeeping(s2)) return;
+    const item = { at: (/* @__PURE__ */ new Date()).toISOString(), why, state: JSON.parse(JSON.stringify(s2)) };
+    const tries = [[item, ...listReplaced()].slice(0, KEEP_MAX), [item]];
+    for (const L of tries) {
+      try {
+        localStorage.setItem(KEEP_KEY, JSON.stringify(L));
+        return;
+      } catch {
+      }
+    }
+  }
+  function dropReplaced(at) {
+    try {
+      localStorage.setItem(KEEP_KEY, JSON.stringify(listReplaced().filter((x) => x.at !== at)));
+    } catch {
+    }
+  }
   async function importPassport(file) {
     const text = await file.text();
     const data = JSON.parse(text);
     const s2 = data && data.app === "radio-passport" ? data.state : data;
     if (!s2 || !Array.isArray(s2.postcards) || typeof s2.miles !== "number") throw new Error("This file does not look like a Radio Passport backup.");
+    keepReplaced(state, "Before importing a file");
     state = migrate(s2);
     save();
     return state;
@@ -139,6 +170,7 @@
     }
   }
   function resetPassport() {
+    keepReplaced(state, "Before the reset");
     state = defaults();
     save();
     return state;
@@ -627,8 +659,8 @@
       const [kind, term, pg] = tries[i];
       const r = await aicSearch(kind, term, pg);
       if (r === null) break;
-      const fresh = r.list.filter((a) => !exclude.has(a.link));
-      if (fresh.length) return { ...seedPick(fresh, seed), why: { kind, place: term, total: r.total } };
+      const fresh2 = r.list.filter((a) => !exclude.has(a.link));
+      if (fresh2.length) return { ...seedPick(fresh2, seed), why: { kind, place: term, total: r.total } };
       if (kind === "origin" && r.list.length < 40) while (tries[i + 1] && tries[i + 1][0] === "origin") i++;
     }
     const ex = new Set(exclude);
@@ -2946,8 +2978,11 @@
     const choice = onConflict ? await onConflict({ here: summary(getState()), there: summary(remote.data), thereAt: remote.updated_at, first }) : "here";
     if (!choice) return;
     hold = false;
-    if (choice === "there") adopt(remote);
-    else {
+    if (choice === "there") {
+      keepReplaced(getState(), "This device's copy, replaced by your account's");
+      adopt(remote);
+    } else {
+      keepReplaced(remote.data, "Your account's copy, replaced by this device's");
       sess.hash = null;
       keep();
       await push();
@@ -3103,6 +3138,25 @@
     for (const b of app.tabs.children) b.classList.toggle("on", b.dataset.tab === t);
     if (app.tuner) app.tuner.setActive(!isPhone() || t === "radio");
     if (t === "map" && app.map) requestAnimationFrame(() => app.map._scaleMarks());
+    if (t === "radio") tuneHint();
+  }
+  function tuneHint() {
+    if (S.settings.tuneHintSeen || !isPhone() || !app.tuner || app.tab !== "radio" || document.querySelector(".tune-hint")) return;
+    const done = () => {
+      S.settings.tuneHintSeen = true;
+      save();
+      hint.remove();
+      document.removeEventListener("pointerdown", done, true);
+    };
+    const hint = h(
+      "div.tune-hint",
+      { role: "note" },
+      h("b", "Drag the band to tune"),
+      h("p", "Slide your thumb up or down the scale. Go slowly: the static thins and a whistle rises as you get close to a station."),
+      h("button.btn.small-btn", "Got it")
+    );
+    app.bandSlot.closest(".console").append(hint);
+    setTimeout(() => document.addEventListener("pointerdown", done, true), 300);
   }
   phoneMQ.addEventListener && phoneMQ.addEventListener("change", () => setTab(app.tab));
   function renderHeader() {
@@ -3273,6 +3327,29 @@
   }
   app.replay = replayPostcard;
   var ownedArt = () => new Set([...S.postcards, ...S.gallery || []].map((x) => x.art && x.art.link).filter(Boolean));
+  var artListSent = "";
+  var artTimer = null;
+  function cacheArt() {
+    const sw = navigator.serviceWorker && navigator.serviceWorker.controller;
+    if (!sw) return;
+    const urls = [...new Set([...S.postcards, ...S.gallery || [], ...S.favorites.art].map((x) => x.art && x.art.image).filter(Boolean))];
+    const key = urls.join("|");
+    if (key === artListSent) return;
+    artListSent = key;
+    sw.postMessage({ type: "cache-art", urls });
+  }
+  onSave(() => {
+    clearTimeout(artTimer);
+    artTimer = setTimeout(cacheArt, 4e3);
+  });
+  if (navigator.serviceWorker) {
+    navigator.serviceWorker.ready.then(() => setTimeout(cacheArt, 3e3)).catch(() => {
+    });
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      artListSent = "";
+      setTimeout(cacheArt, 1e3);
+    });
+  }
   var lastTick = Date.now();
   var lastListenSave = 0;
   var earning = false;
@@ -3358,7 +3435,7 @@
     save();
     openSongEntry(entry, { fresh: true, hidden });
   }
-  function openSongEntry(e, { fresh = false, hidden = false } = {}) {
+  function openSongEntry(e, { fresh: fresh2 = false, hidden = false } = {}) {
     const when = new Date(e.at);
     const day = when.toLocaleDateString(void 0, { day: "numeric", month: "long", year: "numeric" });
     const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -3371,7 +3448,7 @@
     });
     modal([
       h("h2", "What's this song?"),
-      fresh ? h("p", hidden ? "Saved to the Song log in your passport (the station name will show once you've revealed the country)." : "Saved to the Song log in your passport, with the exact time you heard it.") : null,
+      fresh2 ? h("p", hidden ? "Saved to the Song log in your passport (the station name will show once you've revealed the country)." : "Saved to the Song log in your passport, with the exact time you heard it.") : null,
       h("div.song-card", h("b", hidden ? "Mystery station" : e.name), h("div.dim", `${day} \xB7 ${time} your time${e.localLabel ? ` \xB7 ${e.localLabel} there` : ""}`)),
       h("p.dim.small", "Radio Passport can't identify songs itself: there's no free song-recognition service it could use without an account key, and browsers don't let a page read the audio of other sites' streams. These are the best ways to find it:"),
       h(
@@ -3772,9 +3849,9 @@
   async function mysteryFlight() {
     const visited = visitedCounts();
     const pool = COUNTRIES.filter((c) => S.regions.includes(c.region) && c.d && c.area > 8e3 && (!S.trip.current || c.cc !== S.trip.current.cc));
-    const fresh = pool.filter((c) => !visited[c.cc]);
+    const fresh2 = pool.filter((c) => !visited[c.cc]);
     for (let i = 0; i < 6; i++) {
-      const pickFrom = fresh.length && Math.random() < 0.75 ? fresh : pool;
+      const pickFrom = fresh2.length && Math.random() < 0.75 ? fresh2 : pool;
       const c = pickFrom[Math.floor(Math.random() * pickFrom.length)];
       const ok = await flyTo(c.cc, { mystery: true });
       if (ok !== false) return;
@@ -3888,6 +3965,7 @@
     app.presetSlot.replaceChildren(app.tuner.presets);
     app.tuner.setActive(!isPhone() || app.tab === "radio");
     renderInfo();
+    tuneHint();
     clearInterval(app._saveLoop);
     app._saveLoop = setInterval(() => {
       if (S.trip && S.trip.current) save();
@@ -4272,6 +4350,7 @@
         file
       ),
       syncSection(() => m),
+      replacedSection(() => m),
       h("h3", "Housekeeping"),
       h(
         "div.row",
@@ -4280,8 +4359,7 @@
           toast("API cache cleared.");
         } } }, "Clear API cache"),
         h("button.btn.ghost.danger", { on: { click: async () => {
-          if (!await confirmBox("Reset passport?", "This erases every stamp, mile and upgrade in this browser. Export first if you want a copy.", "Erase everything")) return;
-          if (!await confirmBox("Really erase?", "There is no undo.", "Yes, erase")) return;
+          if (!await confirmBox("Reset passport?", "This erases every stamp, mile and upgrade in this browser. A copy stays in Settings \u2192 Replaced copies for 30 days.", "Erase everything")) return;
           if (app.tuner) {
             app.tuner.destroy();
             app.tuner = null;
@@ -4339,7 +4417,7 @@
         h("h2", first ? "Which passport do you want to keep?" : "Your passport changed in two places"),
         h("p.dim", first ? "This device and your account each have a passport. Pick the one to keep on both. The other one is replaced." : "You played here and on another device since the last sync. Pick the one to keep on both. The other one is replaced."),
         h("div.sync-choice", card("This device", here, "On this device now"), card("Your account", there, "Last synced " + new Date(thereAt).toLocaleString())),
-        h("p.dim.small", "Not sure? Close this and use Export passport first to keep a copy. Nothing syncs until you choose."),
+        h("p.dim.small", "The one you don't pick is kept on this device for 30 days: Settings \u2192 Replaced copies can bring it back."),
         h(
           "div.row.end",
           h("button.btn", { on: { click: () => pick("there") } }, "Keep the account's"),
@@ -4360,7 +4438,7 @@
     const draw = () => {
       if (signedIn()) {
         const last = lastSynced();
-        box.replaceChildren(
+        box.replaceChildren(...[
           h("h3", "Sync across devices"),
           h("p.dim", "Signed in as ", h("b", account()), ". This passport is kept in step on every device where you sign in with this email."),
           h("p.small.sync-status", [SYNC_TEXT[getStatus()], last ? "last synced " + last.toLocaleString() : ""].filter(Boolean).join(" \xB7 ")),
@@ -4377,7 +4455,7 @@
               draw();
             } } }, "Sign out")
           )
-        );
+        ].filter(Boolean));
         return;
       }
       const email = h("input.text-input", { type: "email", placeholder: "Email", autocomplete: "email", inputmode: "email", name: "email" });
@@ -4442,6 +4520,32 @@
     on(() => {
       if (box.isConnected && signedIn()) draw();
     });
+    return box;
+  }
+  function replacedSection(getModal) {
+    const L = listReplaced();
+    if (!L.length) return null;
+    const box = h(
+      "div.replaced-box",
+      h("h3", "Replaced copies"),
+      h("p.dim.small", "When a whole passport gets replaced (by sync, an import or a reset), the old one waits here for 30 days.")
+    );
+    for (const it of L) {
+      const s2 = it.state, n = (s2.postcards || []).length, c = new Set((s2.postcards || []).map((p) => p.cc)).size;
+      box.append(h(
+        "div.replaced-row",
+        h("div", h("b", it.why), h("div.dim.small", `${new Date(it.at).toLocaleString()} \xB7 ${n} stamp${n === 1 ? "" : "s"} \xB7 ${c} countr${c === 1 ? "y" : "ies"} \xB7 ${fmt(s2.miles || 0)} mi`)),
+        h("button.btn", { on: { click: async () => {
+          if (!await confirmBox("Restore this copy?", "It replaces the passport you have now. The one you have now is kept here too, so you can switch back.", "Restore")) return;
+          keepReplaced(S, "Before restoring an older copy");
+          dropReplaced(it.at);
+          const m = getModal();
+          if (m) m.close();
+          loadPassport(it.state);
+          toast(`Restored: ${n} stamps.`);
+        } } }, "Restore")
+      ));
+    }
     return box;
   }
   function storageLine() {

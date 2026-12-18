@@ -59,7 +59,8 @@ Then open <http://localhost:8000>. A local server uses a separate save from doub
    and a snapshot of the moment ("Heard 2:14 a.m. local · fog · 39 °F"). Click **ⓘ About this artwork**
    for the artist, date, medium, dimensions, museum notes, and why that piece was chosen.
    You never get the same artwork twice. Every 10 minutes of live radio from one country also adds
-   another piece from there to the passport's **Gallery**.
+   another piece from there to the passport's **Gallery**. Pictures of artworks you own are stored on
+   the device, so the passport and gallery show them offline too.
    **Rarity** comes from how many people have played or voted for the station in Radio Browser:
    legendary under 8, rare under 40, uncommon under 200, common above. Rarer stations are a little
    harder to tune and pay more miles.
@@ -110,7 +111,7 @@ to jump straight to one. The map wraps around like a globe: drag past the edge a
 Tokyo → Los Angeles flies east across the Pacific. Temperatures show in °F; switch to °C in Settings.
 
 **On a phone:** the app has tabs at the bottom: **Radio**, **Map**, **Passport**, **Shop**. On the
-Radio tab the band stands upright on the right (switch to the left in Settings → Dial side): drag it up and down to tune (finger drags move the
+Radio tab the band stands upright on the right (switch to the left in Settings → Dial side; a one-time note shows how to tune): drag it up and down to tune (finger drags move the
 needle finely), and **Stamp** sits right above your thumb. Swipe left or right to turn passport pages,
 and use your phone's volume buttons.
 
@@ -154,6 +155,7 @@ How it behaves:
 - Changes upload at most every 30 seconds while playing, and right away when you leave the page.
 - Opening the game, or coming back to it, loads newer progress from the other device. If both devices changed, it asks which copy to keep. Nothing is uploaded until you pick.
 - Signing out keeps the passport on the device. Export / Import still work as before.
+- Whichever copy you don't pick is kept on that device for 30 days (Settings → **Replaced copies**, with a Restore button). Imports and resets keep a copy there too.
 - "Forgot password?" emails a link back to the game, which then asks for a new password.
 
 Setting it up (free Supabase project):

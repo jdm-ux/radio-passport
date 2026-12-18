@@ -100,6 +100,20 @@ function setTab(t) {
   for (const b of app.tabs.children) b.classList.toggle('on', b.dataset.tab === t);
   if (app.tuner) app.tuner.setActive(!isPhone() || t === 'radio');
   if (t === 'map' && app.map) requestAnimationFrame(() => app.map._scaleMarks());
+  if (t === 'radio') tuneHint();
+}
+
+/** First time on a phone's radio tab: a note beside the upright band saying how to tune.
+ *  Goes away for good at the first tap anywhere (dragging the band, Got it, or anything else). */
+function tuneHint() {
+  if (S.settings.tuneHintSeen || !isPhone() || !app.tuner || app.tab !== 'radio' || document.querySelector('.tune-hint')) return;
+  const done = () => { S.settings.tuneHintSeen = true; store.save(); hint.remove(); document.removeEventListener('pointerdown', done, true); };
+  const hint = h('div.tune-hint', { role: 'note' },
+    h('b', 'Drag the band to tune'),
+    h('p', 'Slide your thumb up or down the scale. Go slowly: the static thins and a whistle rises as you get close to a station.'),
+    h('button.btn.small-btn', 'Got it'));
+  app.bandSlot.closest('.console').append(hint);
+  setTimeout(() => document.addEventListener('pointerdown', done, true), 300); // not the tap that opened the tab
 }
 phoneMQ.addEventListener && phoneMQ.addEventListener('change', () => setTab(app.tab));
 
@@ -231,6 +245,24 @@ app.replay = replayPostcard;
 // ── art earned by listening ──────────────────────────────────
 // Every CONFIG.ART_EVERY_MIN minutes of live radio from one country earns another artwork from there.
 const ownedArt = () => new Set([...S.postcards, ...(S.gallery || [])].map(x => x.art && x.art.link).filter(Boolean));
+
+// Keep every owned artwork's picture stored for offline use (sw.js does the fetching). Sent after
+// saves, only when the list of pictures changed.
+let artListSent = '', artTimer = null;
+function cacheArt() {
+  const sw = navigator.serviceWorker && navigator.serviceWorker.controller;
+  if (!sw) return;
+  const urls = [...new Set([...S.postcards, ...(S.gallery || []), ...S.favorites.art].map(x => x.art && x.art.image).filter(Boolean))];
+  const key = urls.join('|');
+  if (key === artListSent) return;
+  artListSent = key;
+  sw.postMessage({ type: 'cache-art', urls });
+}
+store.onSave(() => { clearTimeout(artTimer); artTimer = setTimeout(cacheArt, 4000); });
+if (navigator.serviceWorker) {
+  navigator.serviceWorker.ready.then(() => setTimeout(cacheArt, 3000)).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => { artListSent = ''; setTimeout(cacheArt, 1000); });
+}
 let lastTick = Date.now(), lastListenSave = 0, earning = false;
 const artRetry = {};
 setInterval(() => {
@@ -695,6 +727,7 @@ function buildTuner() {
   app.presetSlot.replaceChildren(app.tuner.presets);
   app.tuner.setActive(!isPhone() || app.tab === 'radio');
   renderInfo();
+  tuneHint();
   // persist lock progress now and then
   clearInterval(app._saveLoop);
   app._saveLoop = setInterval(() => { if (S.trip && S.trip.current) store.save(); }, 5000);
@@ -964,12 +997,12 @@ function openSettings() {
       h('button.btn', { on: { click: () => { store.exportPassport(); toast('Passport exported.'); } } }, 'Export passport'),
       h('button.btn.ghost', { on: { click: () => file.click() } }, 'Import passport'), file),
     syncSection(() => m),
+    replacedSection(() => m),
     h('h3', 'Housekeeping'),
     h('div.row',
       h('button.btn.ghost', { on: { click: () => { api.purgeCache(); toast('API cache cleared.'); } } }, 'Clear API cache'),
       h('button.btn.ghost.danger', { on: { click: async () => {
-        if (!await confirmBox('Reset passport?', 'This erases every stamp, mile and upgrade in this browser. Export first if you want a copy.', 'Erase everything')) return;
-        if (!await confirmBox('Really erase?', 'There is no undo.', 'Yes, erase')) return;
+        if (!await confirmBox('Reset passport?', 'This erases every stamp, mile and upgrade in this browser. A copy stays in Settings → Replaced copies for 30 days.', 'Erase everything')) return;
         if (app.tuner) { app.tuner.destroy(); app.tuner = null; }
         audio.stopAll(); S = store.resetPassport(); m.close(); buildLayout();
       } } }, 'Reset passport')),
@@ -1002,7 +1035,7 @@ sync.hooks({
       h('p.dim', first ? 'This device and your account each have a passport. Pick the one to keep on both. The other one is replaced.'
         : 'You played here and on another device since the last sync. Pick the one to keep on both. The other one is replaced.'),
       h('div.sync-choice', card('This device', here, 'On this device now'), card('Your account', there, 'Last synced ' + new Date(thereAt).toLocaleString())),
-      h('p.dim.small', 'Not sure? Close this and use Export passport first to keep a copy. Nothing syncs until you choose.'),
+      h('p.dim.small', 'The one you don\'t pick is kept on this device for 30 days: Settings → Replaced copies can bring it back.'),
       h('div.row.end',
         h('button.btn', { on: { click: () => pick('there') } }, 'Keep the account\'s'),
         h('button.btn.primary', { on: { click: () => pick('here') } }, 'Keep this device\'s')),
@@ -1019,7 +1052,7 @@ function syncSection(getModal) {
   const draw = () => {
     if (sync.signedIn()) {
       const last = sync.lastSynced();
-      box.replaceChildren(
+      box.replaceChildren(...[
         h('h3', 'Sync across devices'),
         h('p.dim', 'Signed in as ', h('b', sync.account()), '. This passport is kept in step on every device where you sign in with this email.'),
         h('p.small.sync-status', [SYNC_TEXT[sync.getStatus()], last ? 'last synced ' + last.toLocaleString() : ''].filter(Boolean).join(' · ')),
@@ -1028,7 +1061,8 @@ function syncSection(getModal) {
           h('button.btn', { on: { click: async () => { await sync.syncNow(); draw(); } } }, 'Sync now'),
           h('button.btn.ghost', { on: { click: async () => {
             if (!await confirmBox('Sign out?', 'Your passport stays on this device. It just stops syncing.', 'Sign out')) return;
-            await sync.signOut(); draw(); } } }, 'Sign out')));
+            await sync.signOut(); draw(); } } }, 'Sign out')),
+      ].filter(Boolean));
       return;
     }
     const email = h('input.text-input', { type: 'email', placeholder: 'Email', autocomplete: 'email', inputmode: 'email', name: 'email' });
@@ -1065,6 +1099,28 @@ function syncSection(getModal) {
   };
   draw();
   sync.on(() => { if (box.isConnected && sync.signedIn()) draw(); });
+  return box;
+}
+
+/** Passports that were swapped out in the last 30 days, ready to bring back. */
+function replacedSection(getModal) {
+  const L = store.listReplaced();
+  if (!L.length) return null;
+  const box = h('div.replaced-box', h('h3', 'Replaced copies'),
+    h('p.dim.small', 'When a whole passport gets replaced (by sync, an import or a reset), the old one waits here for 30 days.'));
+  for (const it of L) {
+    const s = it.state, n = (s.postcards || []).length, c = new Set((s.postcards || []).map(p => p.cc)).size;
+    box.append(h('div.replaced-row',
+      h('div', h('b', it.why), h('div.dim.small', `${new Date(it.at).toLocaleString()} · ${n} stamp${n === 1 ? '' : 's'} · ${c} countr${c === 1 ? 'y' : 'ies'} · ${fmt(s.miles || 0)} mi`)),
+      h('button.btn', { on: { click: async () => {
+        if (!await confirmBox('Restore this copy?', 'It replaces the passport you have now. The one you have now is kept here too, so you can switch back.', 'Restore')) return;
+        store.keepReplaced(S, 'Before restoring an older copy');
+        store.dropReplaced(it.at);
+        const m = getModal(); if (m) m.close();
+        loadPassport(it.state);
+        toast(`Restored: ${n} stamps.`);
+      } } }, 'Restore')));
+  }
   return box;
 }
 

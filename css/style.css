@@ -832,3 +832,19 @@ form.sync-box .text-input { flex: 1 1 200px; }
   body.dial-right .band-msg { transform: translate(-50%, -50%) rotate(90deg); }
 }
 @media (max-width: 380px) { body.dial-right .console { grid-template-columns: minmax(0, 1fr) 64px; } }
+.replaced-row { display: flex; gap: .8rem; align-items: center; justify-content: space-between; padding: .55rem 0; border-top: 1px solid var(--line); }
+.replaced-row > div { min-width: 0; }
+/* one-time "drag to tune" note beside the upright band (phones) */
+.tune-hint { display: none; }
+@media (max-width: 899px) {
+  body[data-tab="radio"] .console { position: relative; }
+  body[data-tab="radio"] .tune-hint {
+    display: block; position: absolute; z-index: 20; top: 38%; left: 92px; right: 14px; max-width: 280px;
+    padding: .8rem .9rem; background: var(--panel-2); color: var(--text); border: 1px solid var(--accent); border-radius: var(--r); box-shadow: var(--shadow);
+  }
+  .tune-hint b { font-family: var(--cond); font-size: 1.15rem; letter-spacing: .03em; text-transform: uppercase; }
+  .tune-hint p { margin: .3rem 0 .6rem; font-size: .88rem; color: var(--dim); }
+  .tune-hint::before { content: ''; position: absolute; top: 18px; left: -8px; border: 8px solid transparent; border-left: 0; border-right-color: var(--accent); }
+  body.dial-right[data-tab="radio"] .tune-hint { left: auto; right: 92px; margin-left: 14px; }
+  body.dial-right .tune-hint::before { left: auto; right: -8px; border-right: 0; border-left: 8px solid var(--accent); }
+}

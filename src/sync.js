@@ -146,8 +146,8 @@ async function resolve(remote, first) {
   const choice = onConflict ? await onConflict({ here: summary(store.getState()), there: summary(remote.data), thereAt: remote.updated_at, first }) : 'here';
   if (!choice) return;            // closed without choosing: keep both as they are, ask again next time
   hold = false;
-  if (choice === 'there') adopt(remote);
-  else { sess.hash = null; keep(); await push(); }
+  if (choice === 'there') { store.keepReplaced(store.getState(), 'This device\'s copy, replaced by your account\'s'); adopt(remote); }
+  else { store.keepReplaced(remote.data, 'Your account\'s copy, replaced by this device\'s'); sess.hash = null; keep(); await push(); }
 }
 
 /** Opening the game, or coming back to it: has the other device moved on? */
