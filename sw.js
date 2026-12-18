@@ -1,12 +1,13 @@
 // Radio Passport service worker: makes the game installable and lets it open without a connection.
 // Game files: network first (so updates arrive straight away), cached copy when offline.
 // Fonts: cached after the first visit. Radio streams and the data APIs are never touched here.
-const CACHE = 'rp-shell-v7';
+const CACHE = 'rp-shell-v8';
 const SHELL = ['./', 'index.html', 'css/style.css', 'js/config.js', 'js/game.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-64.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's own HTTP cache, so a new version never installs old files
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
@@ -18,7 +19,9 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET' || req.headers.has('range')) return;
   const url = new URL(req.url);
   if (url.origin === location.origin) {
-    e.respondWith(fetch(req).then(res => {
+    // cache: 'no-cache' asks GitHub Pages whether the file changed (a tiny request when it hasn't),
+    // instead of trusting the browser's copy for up to 10 minutes after an update
+    e.respondWith(fetch(req, { cache: 'no-cache' }).then(res => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
       return res;
     }).catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || (req.mode === 'navigate' ? caches.match('index.html') : Response.error()))));
