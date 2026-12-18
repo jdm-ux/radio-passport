@@ -709,6 +709,7 @@
 
   // src/audio.js
   var SILENCE = "data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==";
+  var STATIC_SCALE = matchMedia("(pointer: coarse)").matches ? CONFIG.STATIC_LEVEL_TOUCH ?? 0.55 : 1;
   var AudioEngine = class {
     constructor() {
       this.ctx = null;
@@ -738,6 +739,10 @@
     }
     /** Must be called from a user gesture (click / key / drag). */
     unlock() {
+      try {
+        if (navigator.audioSession && navigator.audioSession.type !== "playback") navigator.audioSession.type = "playback";
+      } catch {
+      }
       if (!this.ctx) {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return;
@@ -820,7 +825,7 @@
       if (this.ctx) {
         const t = this.ctx.currentTime;
         this.master.gain.setTargetAtTime(this._masterVal(), t, 0.03);
-        this.staticGain.gain.setTargetAtTime(this.staticLevel * CONFIG.STATIC_LEVEL * 2.2, t, rampSec);
+        this.staticGain.gain.setTargetAtTime(this.staticLevel * CONFIG.STATIC_LEVEL * 2.2 * STATIC_SCALE, t, rampSec);
       }
       if (this.el) {
         this.el.muted = this.muted;
@@ -3326,6 +3331,11 @@
     if (app.tuner && (!isPhone() || app.tab === "radio")) app.tuner.resume();
   }
   app.replay = replayPostcard;
+  var wakeAudio = () => {
+    audio.unlock();
+    if (audio.ctx && audio.ctx.state === "running") for (const ev of ["touchend", "click", "keydown"]) document.removeEventListener(ev, wakeAudio, true);
+  };
+  for (const ev of ["touchend", "click", "keydown"]) document.addEventListener(ev, wakeAudio, true);
   var ownedArt = () => new Set([...S.postcards, ...S.gallery || []].map((x) => x.art && x.art.link).filter(Boolean));
   var artListSent = "";
   var artTimer = null;

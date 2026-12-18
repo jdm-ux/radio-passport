@@ -207,6 +207,7 @@ All in **`js/config.js`**. Edit it and reload the page; no rebuild needed:
 | `SHOW_UNFOUND_STATIONS` | false | `true` shows every station on the dial from the start (easy mode) |
 | `TUNE_SETTLE_MS` | 380 | how long the needle rests on a station before connecting |
 | `STATIC_LEVEL`, `CROSSFADE_MS` | 0.22, 1400 | static loudness and static→broadcast fade |
+| `STATIC_LEVEL_TOUCH` | 0.55 | extra static factor on phones and tablets |
 | `MILES_BY_RARITY` | 10 / 20 / 40 / 80 | base miles for common / uncommon / rare / legendary |
 | `BONUS_*` | see file | new country (50), language (30 each), genre (10 each, max 40), featured (100), holiday (40), explorer guesses |
 | `RARITY` | 8 / 40 / 200 | rarity thresholds on `votes + clickcount` (lower = rarer) |

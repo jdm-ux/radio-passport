@@ -6,6 +6,9 @@ import { CONFIG } from './config.js';
 // a fraction of a second of silence, used to "prime" the players on the first tap
 const SILENCE = 'data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
 
+// Phone speakers are loudest right where the hiss sits, so static is turned down on touch screens.
+const STATIC_SCALE = matchMedia('(pointer: coarse)').matches ? (CONFIG.STATIC_LEVEL_TOUCH ?? 0.55) : 1;
+
 class AudioEngine {
   constructor() {
     this.ctx = null;
@@ -32,6 +35,9 @@ class AudioEngine {
 
   /** Must be called from a user gesture (click / key / drag). */
   unlock() {
+    // iPhone: without this, generated sound (the static) obeys the silent switch while streams
+    // don't, so static would only appear once the first station started playing.
+    try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch { /* older Safari */ }
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
@@ -89,7 +95,7 @@ class AudioEngine {
     if (this.ctx) {
       const t = this.ctx.currentTime;
       this.master.gain.setTargetAtTime(this._masterVal(), t, 0.03);
-      this.staticGain.gain.setTargetAtTime(this.staticLevel * CONFIG.STATIC_LEVEL * 2.2, t, rampSec);
+      this.staticGain.gain.setTargetAtTime(this.staticLevel * CONFIG.STATIC_LEVEL * 2.2 * STATIC_SCALE, t, rampSec);
     }
     if (this.el) {
       this.el.muted = this.muted;

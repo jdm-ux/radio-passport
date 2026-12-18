@@ -242,6 +242,15 @@ function stopReplay() {
 }
 app.replay = replayPostcard;
 
+// iPhone and iPad start sound only from a complete tap (finger down and up), not from the press
+// that begins a drag. Wake the audio on every tap until it's running, so static is there from
+// the first turn of the dial instead of appearing with the first station.
+const wakeAudio = () => {
+  audio.unlock();
+  if (audio.ctx && audio.ctx.state === 'running') for (const ev of ['touchend', 'click', 'keydown']) document.removeEventListener(ev, wakeAudio, true);
+};
+for (const ev of ['touchend', 'click', 'keydown']) document.addEventListener(ev, wakeAudio, true);
+
 // ── art earned by listening ──────────────────────────────────
 // Every CONFIG.ART_EVERY_MIN minutes of live radio from one country earns another artwork from there.
 const ownedArt = () => new Set([...S.postcards, ...(S.gallery || [])].map(x => x.art && x.art.link).filter(Boolean));

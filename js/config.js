@@ -23,6 +23,7 @@ const CONFIG = {
   SHOW_UNFOUND_STATIONS: false, // true = show every station on the dial from the start (easy mode)
   CROSSFADE_MS: 1400,         // static → broadcast crossfade length
   STATIC_LEVEL: 0.22,         // static loudness relative to the master volume
+  STATIC_LEVEL_TOUCH: 0.55,   // extra factor on phones & tablets, whose speakers make hiss sound louder
 
   // Miles
   ART_EVERY_MIN: 10,            // minutes of live listening in one country that earn another artwork from there
