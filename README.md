@@ -4,11 +4,18 @@ A cozy collection game: travel the world by tuning into **real live radio**, lis
 broadcasting right now, and collect stamps and postcards in a passport album. No timers, no fail
 states. Everything you collect is saved.
 
-## Run it
+## Play online
+
+**<https://jdm-ux.github.io/radio-passport/>** works on phones, tablets and computers. On a phone,
+use your browser's *Add to Home Screen* to open it like an app. The online version has its own save
+(see *Back up your passport*). Because the site is https, stations that only stream over plain
+`http://` are skipped; there are still plenty in almost every country.
+
+## Run it from your computer
 
 1. Unzip the folder.
 2. Double-click **`index.html`**. It opens in your browser.
-3. Click anything once so the browser allows sound, and you're travelling.
+3. Click anything once so the browser allows sound, and you're traveling.
 
 That's all: nothing to install. You need an internet connection for the live radio.
 Progress is saved in the browser you open it with, so stick to one browser (or export/import, below).
@@ -19,9 +26,7 @@ Progress is saved in the browser you open it with, so stick to one browser (or e
 python3 -m http.server 8000
 ```
 
-Then open <http://localhost:8000>. Don't host it on an `https://` site: browsers block the many
-stations that still stream over `http://` on https pages (the game automatically skips those).
-A local server uses a separate save from double-clicking `index.html`.
+Then open <http://localhost:8000>. A local server uses a separate save from double-clicking `index.html`.
 </details>
 
 ## How to play
@@ -37,7 +42,7 @@ A local server uses a separate save from double-clicking `index.html`.
 4. **Lock the signal.** Fine-tune until the needle swings right. The lock meter only fills when you're
    tuned in precisely ("Weak signal · fine-tune to lock" means you're close), over ~30 s of real audio.
 5. **Stamp it.** You get a postcard with the station, city, a Wikipedia blurb, a public-domain artwork
-   and a snapshot of the moment ("Heard 2:14 a.m. local · fog · 4 °C"). Click **ⓘ About this artwork**
+   and a snapshot of the moment ("Heard 2:14 a.m. local · fog · 39 °F"). Click **ⓘ About this artwork**
    for the artist, date, medium, dimensions, museum notes, and why that piece was chosen.
 6. **Dead signals.** A stream that hasn't started within 6 s becomes a *dead signal*. Static plays,
    the dial marks it ×, and you lose nothing (there's a "try again" link).
@@ -48,7 +53,7 @@ featured country or holiday) → **Duty Free**: extra tickets, wider dial, Band 
 where unfound stations sit, with genre tags), Night Ferry (night shading and markers on the map), Lucky Postmark (+miles), new **regions**
 (Europe and East Asia are open to start), passport **covers** and stamp **inks**.
 **38 collection sets** (Night Owl, Polyglot, Balkan Circuit, Holiday Crasher, Deep Cut, weather, genre
-and region pages…) each pay out a big miles reward and a special stamp on the Honours page.
+and region pages…) each pay out a big miles reward and a special stamp on the Honors page.
 A **featured country** changes daily (same for everyone, seeded by the date). 🎉 marks countries on a
 public holiday today.
 
@@ -56,13 +61,13 @@ public holiday today.
 station names are hidden, and you guess the country on the map. A right guess earns 90 / 60 / 30 bonus
 miles on the 1st / 2nd / 3rd try. After three misses the country is revealed and you can still stamp.
 
-**Favourites & song log.** Tap ♡ on the radio (while a station plays), next to a country's name, on
-a postcard's station, or beside its artwork. Everything lands on the **♥ Favourites** pages of your
+**Favorites & song log.** Tap ♡ on the radio (while a station plays), next to a country's name, on
+a postcard's station, or beside its artwork. Everything lands on the **♥ Favorites** pages of your
 passport: stations play from there any time, artworks open with their full notes, and places jump back
 to the map. Heard a song you love? Press **🎵** on the radio: the station and exact time go into your
 **Song log**, with tips for finding the title. Browsers can't read another site's stream audio, and
 there's no free keyless recognition service, so the game can't identify songs itself. The tips point
-you to your phone's recogniser, the station's own "now playing" page, and its playlist history.
+you to your phone's recognizer, the station's own "now playing" page, and its playlist history.
 
 **Stations per visit.** Each country has a pool (often hundreds of stations). Every visit draws a fresh
 set of 8 for the dial (Wider Dial adds up to 4), preferring ones you haven't stamped yet. Going back
@@ -70,6 +75,12 @@ gives you new channels. On the https website the browser can't play plain-http s
 left out. That shrinks the pool, not the dial: only very small countries end up with fewer than 8.
 
 Click the **✦ miles** counter to open Duty Free.
+
+**The map wraps around** like a globe: drag past the edge and you keep going, so Tokyo → Los Angeles
+flies east across the Pacific. Temperatures show in °F; switch to °C in ⚙ Settings.
+
+**On a phone:** pinch and drag the map, turn the knob with your thumb, and swipe left or right to turn
+passport pages. Use your phone's volume buttons (there's no volume slider on small screens).
 
 **Keys:** `M` mute · `←` `→` tune · `[` `]` seek · `Esc` close · `←` `→` flip album pages.
 
@@ -103,7 +114,7 @@ All in **`js/config.js`**. Edit it and reload the page; no rebuild needed:
 | `DEAD_STREAM_SECONDS` | 6 | how long a stream may take to start before it's a dead signal |
 | `CAPTURE_BY_RARITY` | 0.3 / 0.22 / 0.16 / 0.12 | MHz either side of a station where you hear it (common → legendary). Bigger = easier |
 | `HINT_RANGE_MHZ` | 1.0 | how far away the "warmer" hints (thinner static, whistle) start |
-| `LOCK_MIN_SIGNAL` | 0.55 | how precisely you must be tuned for the lock to fill (0 = anywhere in range, 1 = dead centre) |
+| `LOCK_MIN_SIGNAL` | 0.55 | how precisely you must be tuned for the lock to fill (0 = anywhere in range, 1 = dead center) |
 | `KNOB_MHZ_PER_TURN` | 1.5 | MHz per full knob turn (lower = finer) |
 | `SHOW_UNFOUND_STATIONS` | false | `true` shows every station on the dial from the start (easy mode) |
 | `TUNE_SETTLE_MS` | 380 | how long the needle rests on a station before connecting |
@@ -132,7 +143,7 @@ src/api.js        every network call, with caching, timeouts and fallbacks
 src/audio.js      Web Audio static, whistle, stamp/page sounds; <audio> element for the live stream
 src/tuner.js      dial, knob, signal needle, lock meter
 src/map.js        SVG world map: pan/zoom, locks, markers, night terminator, guess mode
-src/sets.js       the 38 collection sets, genre/language normalisation
+src/sets.js       the 38 collection sets, genre/language normalization
 src/album.js      passport book, postcards, stamps
 src/store.js      save data (localStorage), export / import
 src/main.js       screens, trips, stamping, miles, shop, settings

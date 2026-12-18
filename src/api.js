@@ -222,7 +222,7 @@ export function getCountryInfo(cc) {
         const rs = (d && d.results) || [];
         const r = rs.find(x => x.feature_code === 'PPLC') || rs.find(x => /^PPL/.test(x.feature_code || '')) || rs[0];
         if (r) Object.assign(info, { capLat: r.latitude, capLng: r.longitude, capExact: true, timezone: r.timezone });
-      } catch (e) { console.warn('Geocoding unavailable, using country centre', e.message); }
+      } catch (e) { console.warn('Geocoding unavailable, using country center', e.message); }
     }
     cacheSet(key, info, info.capExact ? CONFIG.INFO_CACHE_DAYS * DAY : 30 * MIN, info.capExact);
     return info;

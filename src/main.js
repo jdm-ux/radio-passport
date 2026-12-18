@@ -6,7 +6,7 @@ import { audio } from './audio.js';
 import { WorldMap, byCC, isNightAt } from './map.js';
 import { Tuner, assignFrequencies } from './tuner.js';
 import { SETS, setProgress, newlyCompleted, canonGenres, canonLanguages, GENRE_LABEL, cap } from './sets.js';
-import { h, $, fmt, flag, toast, modal, confirmBox, todayStr, hashStr } from './ui.js';
+import { h, $, fmt, flag, toast, modal, confirmBox, todayStr, hashStr, temp, setTempUnit } from './ui.js';
 import { openAlbum, postcardCard, renderPostcardFull, heart } from './album.js';
 import { COUNTRIES } from './worlddata.js';
 
@@ -31,6 +31,7 @@ function dailyCountry() {
 
 // ── layout ───────────────────────────────────────────────────
 function buildLayout() {
+  setTempUnit(S.settings.units);
   const root = $('#app');
   root.innerHTML = '';
   app.milesEl = h('span.miles-val');
@@ -40,8 +41,8 @@ function buildLayout() {
     app.ticketsEl,
     h('button.miles', { title: 'Miles: click to spend them in Duty Free', on: { click: () => openShop() } }, h('span.miles-icon', '✦'), app.milesEl, h('span.miles-unit', 'mi')),
     h('nav.nav',
-      h('button.btn.ghost', { on: { click: () => openAlbum(app) } }, '📔 Passport'),
-      h('button.btn.ghost', { on: { click: openShop } }, '🛍 Duty Free'),
+      h('button.btn.ghost', { on: { click: () => openAlbum(app) } }, '📔', h('span.nav-label', ' Passport')),
+      h('button.btn.ghost', { on: { click: openShop } }, '🛍', h('span.nav-label', ' Duty Free')),
       h('button.btn.ghost.icon', { title: 'Settings & backup', on: { click: openSettings } }, '⚙')),
   );
   app.mapScreen = h('section.screen.map-screen');
@@ -127,7 +128,7 @@ app.showPlace = cc => { showMap(); app.map.focusCountry(cc); setTimeout(() => on
 // Closing the passport / postcard after a replay hands the radio back to the station on your dial.
 document.addEventListener('rp:modals-closed', () => { if (app.replaying && app.tuner) stopReplay(); });
 
-// ── favourites ───────────────────────────────────────────────
+// ── favorites ───────────────────────────────────────────────
 // kinds: stations {id: uuid, name, url, cc, state, homepage}, art {id: postcard id, art, cc, country, station},
 //        places {id: cc, name}
 app.fav = {
@@ -136,7 +137,7 @@ app.fav = {
     const L = S.favorites[kind], i = L.findIndex(x => x.id === item.id);
     if (i >= 0) L.splice(i, 1); else L.unshift({ ...item, savedAt: new Date().toISOString() });
     store.save();
-    toast(i >= 0 ? `Removed from favourites` : `♥ Saved to favourites: ${item.name || (item.art && item.art.title) || ''}`, { icon: i >= 0 ? '♡' : '♥', ms: 2200 });
+    toast(i >= 0 ? `Removed from favorites` : `♥ Saved to favorites: ${item.name || (item.art && item.art.title) || ''}`, { icon: i >= 0 ? '♡' : '♥', ms: 2200 });
     if (kind === 'places') { renderSide(); }
     return i < 0;
   },
@@ -353,7 +354,7 @@ async function mysteryFlight() {
 function endTripPrompt() {
   const t = S.trip; if (!t) return;
   if (t.tickets > 0) {
-    confirmBox('Head home?', `You still have ${t.tickets} unused ticket${t.tickets > 1 ? 's' : ''}. Everything you stamped stays in your passport either way.`, 'Head home', 'Keep travelling')
+    confirmBox('Head home?', `You still have ${t.tickets} unused ticket${t.tickets > 1 ? 's' : ''}. Everything you stamped stays in your passport either way.`, 'Head home', 'Keep traveling')
       .then(ok => ok && endTrip());
   } else endTrip();
 }
@@ -470,7 +471,7 @@ function renderPlaceCard() {
       h('div.place-main',
         h('div.place-name', c.name, heart('places', () => ({ id: cur.cc, name: c.name })), cur.guessedRight ? h('span.badge.gold', '👂 guessed!') : null),
         h('div.place-sub', [info && info.capital ? `Capital: ${info.capital}` : null, lt ? `🕰 ${lt.label} local` : null,
-          p.wx ? `${wxIcon} ${p.wx.desc}, ${Math.round(p.wx.temp)}°C` : null].filter(Boolean).join('  ·  ')),
+          p.wx ? `${wxIcon} ${p.wx.desc}, ${temp(p.wx.temp)}` : null].filter(Boolean).join('  ·  ')),
         h('div.badges',
           dailyCountry() === cur.cc && !S.dailyVisits.includes(todayStr()) ? h('span.badge.gold', `★ Featured today: +${CONFIG.BONUS_DAILY_COUNTRY} mi on your first stamp`) : null,
           p.holiday ? h('span.badge', `🎉 Holiday: ${p.holiday.name}`) : null)));
@@ -699,8 +700,11 @@ function openSettings() {
   });
   const explorer = h('input', { type: 'checkbox', checked: S.settings.explorer });
   explorer.addEventListener('change', () => { S.settings.explorer = explorer.checked; store.save(); renderSide(); });
+  const units = h('select', { on: { change: e => { S.settings.units = e.target.value; setTempUnit(S.settings.units); store.save(); renderPlaceCard(); } } },
+    h('option', { value: 'F', selected: S.settings.units !== 'C' }, '°F (Fahrenheit)'), h('option', { value: 'C', selected: S.settings.units === 'C' }, '°C (Celsius)'));
   const m = modal([
     h('h2', '⚙ Settings & backup'),
+    h('label.toggle.units', h('div', h('b', 'Temperature'), h('div.dim', 'For weather on the radio and on your postcards.')), units),
     h('label.toggle', explorer, h('div', h('b', 'Explorer Mode'), h('div.dim', 'Adds “Mystery flights”: you land somewhere unknown, listen, and guess the country on the map for bonus miles before stamping.'))),
     h('h3', 'Backup'),
     h('p.dim', 'Your passport saves itself automatically after every change, in this browser\'s own storage for this site (localStorage, not cookies). It stays put between visits and restarts. You do not need to export after every session.'),

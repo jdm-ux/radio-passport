@@ -96,7 +96,7 @@ export class Tuner {
     const lock = h('div.lock', h('div.lock-bar', this.lockFill), this.lockText);
 
     this.knob = h('div.knob', { tabindex: 0, 'aria-label': 'Tuning knob: drag or scroll' }, h('div.knob-grip'), h('div.knob-dot'));
-    this.favBtn = h('button.btn.ghost.seek.fav-btn', { title: 'Favourite this station', on: { click: () => { const st = this.target; if (st) { this.o.onFav(st); this._render(); } } } }, '♡');
+    this.favBtn = h('button.btn.ghost.seek.fav-btn', { title: 'Favorite this station', on: { click: () => { const st = this.target; if (st) { this.o.onFav(st); this._render(); } } } }, '♡');
     this.songBtn = h('button.btn.ghost.seek', { title: 'What\'s this song? Log the moment', on: { click: () => { const st = this.target; if (st) this.o.onSong(st); } } }, '🎵');
     this.stampBtn = h('button.btn.stamp-btn', { disabled: true, on: { click: () => this._stamp() } }, '🖃 Stamp it');
     this.seekBtns = [];

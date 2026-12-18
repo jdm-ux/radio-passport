@@ -18,7 +18,7 @@
       upgrades: { tickets: 0, dial: 0, scanner: 0, ferry: 0, charm: 0 },
       regions: Object.keys(REGIONS).filter((r) => REGIONS[r].start),
       cosmetics: { cover: "navy", ink: "red", ownedCovers: ["navy"], ownedInks: ["red"] },
-      settings: { volume: 0.7, muted: false, explorer: false },
+      settings: { volume: 0.7, muted: false, explorer: false, units: "F" },
       dailyVisits: [],
       // dates (YYYY-MM-DD) on which the featured country was stamped
       trip: null,
@@ -339,7 +339,7 @@
           const r = rs.find((x) => x.feature_code === "PPLC") || rs.find((x) => /^PPL/.test(x.feature_code || "")) || rs[0];
           if (r) Object.assign(info, { capLat: r.latitude, capLng: r.longitude, capExact: true, timezone: r.timezone });
         } catch (e) {
-          console.warn("Geocoding unavailable, using country centre", e.message);
+          console.warn("Geocoding unavailable, using country center", e.message);
         }
       }
       cacheSet(key, info, info.capExact ? CONFIG.INFO_CACHE_DAYS * DAY : 30 * MIN, info.capExact);
@@ -897,6 +897,11 @@
     }
   }
   var $ = (s2, r = document) => r.querySelector(s2);
+  var tempUnit = "F";
+  var setTempUnit = (u) => {
+    tempUnit = u === "C" ? "C" : "F";
+  };
+  var temp = (c) => c === null || c === void 0 ? "" : tempUnit === "C" ? `${Math.round(c)}\xB0C` : `${Math.round(c * 9 / 5 + 32)}\xB0F`;
   var esc = (s2) => String(s2 ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var fmt = (n) => Math.round(n).toLocaleString("en-US");
   function flag(cc, size = 40, emoji = "") {
@@ -1032,13 +1037,12 @@
       const grat = s("g", { class: "graticule" });
       for (let lng = -150; lng <= 150; lng += 30) grat.append(s("line", { x1: px(lng), y1: 0, x2: px(lng), y2: MAP_H }));
       for (let lat = -30; lat <= 60; lat += 30) grat.append(s("line", { x1: 0, y1: py(lat), x2: MAP_W, y2: py(lat) }));
-      this.svg.append(grat);
       this.gCountries = s("g", { class: "countries" });
-      this.gNight = s("path", { class: "night" });
+      this.gNight = s("path", { class: "night", id: "rp-night" });
       this.gDots = s("g", { class: "dots" });
-      this.gMarks = s("g", { class: "marks" });
+      this.gMarks = s("g", { class: "marks", id: "rp-marks" });
       this.gFlight = s("g", { class: "flight" });
-      this.svg.append(this.gCountries, this.gNight, this.gDots, this.gMarks, this.gFlight);
+      this.svg.append(grat, this.gCountries, this.gNight, this.gDots, this.gMarks);
       this.els = {};
       for (const c of COUNTRIES) {
         const small = !c.d || c.area < 2600;
@@ -1053,6 +1057,16 @@
           (this.els[c.cc] = this.els[c.cc] || []).push(dot);
         }
       }
+      this.allDots = [...this.gDots.children];
+      for (const off of [-MAP_W, MAP_W]) {
+        const g = s("g", { class: "world-copy", transform: `translate(${off},0)` });
+        const cs = this.gCountries.cloneNode(true), ds = this.gDots.cloneNode(true);
+        for (const e of [...cs.children, ...ds.children]) this.els[e.dataset.cc].push(e);
+        this.allDots.push(...ds.children);
+        g.append(grat.cloneNode(true), cs, s("use", { href: "#rp-night" }), ds, s("use", { href: "#rp-marks" }));
+        this.svg.append(g);
+      }
+      this.svg.append(this.gFlight);
       this.tip = h("div.map-tip");
       root.append(this.svg, this.tip);
       this._bindPanZoom();
@@ -1103,7 +1117,9 @@
       return new Promise((res) => {
         const a = byCC[fromCC], b = byCC[toCC];
         if (!b) return res();
-        const ax = a ? a.x : b.x - 60, ay = a ? a.y : b.y + 40;
+        let ax = a ? a.x : b.x - 60, ay = a ? a.y : b.y + 40;
+        if (b.x - ax > MAP_W / 2) ax += MAP_W;
+        else if (ax - b.x > MAP_W / 2) ax -= MAP_W;
         const mx = (ax + b.x) / 2, my = Math.min(ay, b.y) - Math.max(25, Math.hypot(b.x - ax, b.y - ay) * 0.3);
         const d = `M${ax},${ay} Q${mx},${my} ${b.x},${b.y}`;
         const path = s("path", { d, class: "flight-path" });
@@ -1112,8 +1128,16 @@
         this.gFlight.innerHTML = "";
         this.gFlight.append(path, plane);
         const len = path.getTotalLength();
-        const t0 = performance.now(), dur = 1500;
-        const sc = this.vb.w / MAP_W;
+        const v = this.vb, pad = 40;
+        const inView = (x, y) => x > v.x && x < v.x + v.w && y > v.y && y < v.y + v.h;
+        let wait = 0;
+        if (!inView(ax, ay) || !inView(b.x, b.y)) {
+          const x0 = Math.min(ax, b.x) - pad, x1 = Math.max(ax, b.x) + pad, y0 = Math.min(ay, b.y, my) - pad, y1 = Math.max(ay, b.y) + pad;
+          const w = Math.max(v.w, x1 - x0, (y1 - y0) * MAP_W / MAP_H);
+          this._animateTo((x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w * MAP_H / MAP_W / 2, w, true);
+          wait = 650;
+        }
+        let t0, dur = 1500, sc;
         const step = () => {
           const k = Math.min(1, (performance.now() - t0) / dur), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
           const p = path.getPointAtLength(len * e), p2 = path.getPointAtLength(Math.min(len, len * e + 1));
@@ -1127,14 +1151,18 @@
             res();
           }, 250);
         };
-        step();
+        setTimeout(() => {
+          t0 = performance.now();
+          sc = this.vb.w / MAP_W;
+          step();
+        }, wait);
       });
     }
     // ── pan & zoom ─────────────────────────────────────────────
-    _setVB(x, y, w) {
+    _setVB(x, y, w, noWrap = false) {
       w = Math.max(70, Math.min(MAP_W, w));
       const hh = w * MAP_H / MAP_W;
-      x = Math.max(-w * 0.1, Math.min(MAP_W - w * 0.9, x));
+      if (!noWrap) x = (x % MAP_W + MAP_W * 1.5) % MAP_W - MAP_W / 2;
       y = Math.max(-hh * 0.1, Math.min(MAP_H - hh * 0.9, y));
       this.vb = { x, y, w, h: hh };
       this.svg.setAttribute("viewBox", `${x} ${y} ${w} ${hh}`);
@@ -1143,7 +1171,7 @@
     _scaleMarks() {
       const k = this.vb.w / MAP_W;
       this.svg.style.setProperty("--k", k);
-      for (const d of this.gDots.children) d.setAttribute("r", Math.max(0.9, 3.2 * k));
+      for (const d of this.allDots) d.setAttribute("r", Math.max(0.9, 3.2 * k));
       for (const t of this.gMarks.querySelectorAll("text")) t.setAttribute("font-size", Math.max(5, 16 * k));
       for (const p of this.gMarks.querySelectorAll(".pin")) {
         const tr = p.getAttribute("transform").replace(/ scale\(.*\)/, "");
@@ -1186,11 +1214,15 @@
       if (!c) return;
       this._animateTo(c.x - w / 2, c.y - w * MAP_H / MAP_W / 2, w);
     }
-    _animateTo(x, y, w) {
+    _animateTo(x, y, w, noWrap = false) {
       const a = { ...this.vb }, t0 = performance.now(), dur = 600;
+      if (!noWrap) {
+        const cx = a.x + a.w / 2, tx = x + w / 2;
+        x += Math.round((cx - tx) / MAP_W) * MAP_W;
+      }
       const step = () => {
         const k = Math.min(1, (performance.now() - t0) / dur), e = 1 - Math.pow(1 - k, 3);
-        this._setVB(a.x + (x - a.x) * e, a.y + (y - a.y) * e, a.w + (w - a.w) * e);
+        this._setVB(a.x + (x - a.x) * e, a.y + (y - a.y) * e, a.w + (w - a.w) * e, noWrap);
         if (k < 1) requestAnimationFrame(step);
       };
       step();
@@ -1462,8 +1494,8 @@
     { id: "rain", name: "Rain on the Roof", icon: "\u{1F327}\uFE0F", group: "Weather", reward: 200, desc: "3 stations heard while it was raining there", ...count(3, (p) => p.wxKind === "rain") },
     { id: "fog", name: "Foghorn", icon: "\u{1F32B}\uFE0F", group: "Weather", reward: 200, desc: "Heard while fog lay over the town", ...count(1, (p) => p.wxKind === "fog") },
     { id: "storm", name: "Storm Chaser", icon: "\u26C8\uFE0F", group: "Weather", reward: 300, desc: "Heard during a thunderstorm", ...count(1, (p) => p.wxKind === "storm") },
-    { id: "heat", name: "Heatwave", icon: "\u{1F321}\uFE0F", group: "Weather", reward: 200, desc: "Heard while it was 30 \xB0C or hotter there", ...count(1, (p) => p.temp >= 30) },
-    { id: "freeze", name: "Deep Freeze", icon: "\u{1F9CA}", group: "Weather", reward: 250, desc: "Heard while it was \u221210 \xB0C or colder there", ...count(1, (p) => p.temp <= -10) },
+    { id: "heat", name: "Heatwave", icon: "\u{1F321}\uFE0F", group: "Weather", reward: 200, desc: "Heard while it was 86 \xB0F (30 \xB0C) or hotter there", ...count(1, (p) => p.temp >= 30) },
+    { id: "freeze", name: "Deep Freeze", icon: "\u{1F9CA}", group: "Weather", reward: 250, desc: "Heard while it was 14 \xB0F (\u221210 \xB0C) or colder there", ...count(1, (p) => p.temp <= -10) },
     // Genres
     { id: "jazz", name: "Jazz Club", icon: "\u{1F3B7}", group: "Genres", reward: 250, desc: "5 jazz stations", ...count(5, (p) => p.genres.includes("jazz")) },
     { id: "classical", name: "Concert Hall", icon: "\u{1F3BB}", group: "Genres", reward: 250, desc: "5 classical stations", ...count(5, (p) => p.genres.includes("classical")) },
@@ -1599,7 +1631,7 @@
       this.lockText = h("div.lock-text", "SIGNAL LOCK");
       const lock = h("div.lock", h("div.lock-bar", this.lockFill), this.lockText);
       this.knob = h("div.knob", { tabindex: 0, "aria-label": "Tuning knob: drag or scroll" }, h("div.knob-grip"), h("div.knob-dot"));
-      this.favBtn = h("button.btn.ghost.seek.fav-btn", { title: "Favourite this station", on: { click: () => {
+      this.favBtn = h("button.btn.ghost.seek.fav-btn", { title: "Favorite this station", on: { click: () => {
         const st = this.target;
         if (st) {
           this.o.onFav(st);
@@ -1926,7 +1958,7 @@
     const paint = (on) => {
       b.textContent = (on ? "\u2665" : "\u2661") + (label ? " " + label : "");
       b.classList.toggle("on", on);
-      b.title = on ? "Remove from favourites" : "Add to favourites";
+      b.title = on ? "Remove from favorites" : "Add to favorites";
     };
     paint(app2 && app2.fav.has(kind, itemFn().id));
     b.addEventListener("click", (e) => {
@@ -1940,7 +1972,7 @@
     if (p.localLabel) bits.push(`Heard ${p.localLabel} local`);
     else bits.push(`Heard ${new Date(p.heardAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`);
     if (p.wxDesc) bits.push(p.wxDesc);
-    if (p.temp !== null && p.temp !== void 0) bits.push(`${p.temp}\xB0C`);
+    if (p.temp !== null && p.temp !== void 0) bits.push(temp(p.temp));
     return bits.join(" \xB7 ");
   }
   function placeholderArt(p) {
@@ -2010,7 +2042,7 @@
     return {
       city: `Made in ${w.place}, where this station is based. The Art Institute of Chicago has ${n} public-domain piece${w.total === 1 ? "" : "s"} with images from there. ${pick}`,
       origin: `The Art Institute of Chicago lists ${w.place} as this piece's place of origin. It's one of ${n} such public-domain works with images. ${pick}`,
-      keyword: `No works in the Art Institute's catalogue list ${w.place} as their place of origin, so this one came from a keyword search for \u201C${w.place}\u201D (${n} results). The connection may be loose.`,
+      keyword: `No works in the Art Institute's catalog list ${w.place} as their place of origin, so this one came from a keyword search for \u201C${w.place}\u201D (${n} results). The connection may be loose.`,
       "met-geo": `The Met links this piece to ${w.place} geographically. It's one of ${n} public-domain works with images tied to it. ${pick}`,
       "met-keyword": `This came from a keyword search of The Met's collection for \u201C${w.place}\u201D (${n} results), so the connection may be loose. ${pick}`
     }[w.kind] || "";
@@ -2076,7 +2108,7 @@
       h(
         "div.pf-actions",
         h("button.btn", { on: { click: () => app2 && app2.replay(p) } }, "\u25B6 Play live"),
-        heart("stations", () => ({ id: p.uuid, name: p.name, url: p.url, cc: p.cc, state: p.state, homepage: p.homepage || "" }), "Favourite"),
+        heart("stations", () => ({ id: p.uuid, name: p.name, url: p.url, cc: p.cc, state: p.state, homepage: p.homepage || "" }), "Favorite"),
         p.homepage ? h("a.btn.ghost", { href: p.homepage, target: "_blank", rel: "noopener" }, "Station website") : null,
         h("span.dim.small", `\u2726 ${p.miles} mi`)
       )
@@ -2101,7 +2133,7 @@
     const firstOf = (kind) => pages.findIndex((p) => p.kind === kind);
     const tabs = h(
       "div.album-tabs",
-      [["id", "\u{1FAAA} Identity"], ["sets", "\u{1F9E9} Sets"], ["cards", "\u{1F5BC} Postcards"], ["favs", "\u2665 Favourites"]].map(([k, label]) => h("button.tab", { on: { click: () => {
+      [["id", "\u{1FAAA} Identity"], ["sets", "\u{1F9E9} Sets"], ["cards", "\u{1F5BC} Postcards"], ["favs", "\u2665 Favorites"]].map(([k, label]) => h("button.tab", { on: { click: () => {
         const i = firstOf(k);
         if (i >= 0) jump(i);
       } } }, label))
@@ -2143,6 +2175,17 @@
       setTimeout(swap, 180);
       setTimeout(() => book.classList.remove("flip-next", "flip-prev"), 420);
     };
+    let sw = null;
+    book.addEventListener("touchstart", (e) => {
+      const t = e.touches[0];
+      sw = e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null;
+    }, { passive: true });
+    book.addEventListener("touchend", (e) => {
+      if (!sw) return;
+      const t = e.changedTouches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+      sw = null;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
+    }, { passive: true });
     const key = (e) => {
       if (e.key === "ArrowRight") go(1);
       if (e.key === "ArrowLeft") go(-1);
@@ -2161,7 +2204,7 @@
   function buildPages(S2) {
     const pages = [];
     pages.push({ kind: "id", render: () => idPage(S2) });
-    pages.push({ kind: "id", render: () => honoursPage(S2) });
+    pages.push({ kind: "id", render: () => honorsPage(S2) });
     const perPage = 3;
     for (let i = 0; i < SETS.length; i += perPage) {
       const chunk = SETS.slice(i, i + perPage);
@@ -2185,7 +2228,7 @@
     const L = S2.favorites.stations;
     return h(
       "div.page-inner",
-      h("h2.page-title", "\u2665 Favourite stations"),
+      h("h2.page-title", "\u2665 Favorite stations"),
       L.length ? h("div.fav-list", L.map((st) => h(
         "div.fav-row",
         flag(st.cc, 28, (byCC[st.cc] || {}).flag),
@@ -2199,7 +2242,7 @@
     const L = S2.favorites.art;
     return h(
       "div.page-inner",
-      h("h2.page-title", "\u2665 Favourite artworks"),
+      h("h2.page-title", "\u2665 Favorite artworks"),
       L.length ? h("div.fav-art-grid", L.map((f) => h(
         "button.fav-art",
         { title: f.art.title, on: { click: () => openArtwork(f) } },
@@ -2215,7 +2258,7 @@
     const n = (cc) => S2.postcards.filter((p) => p.cc === cc).length;
     return h(
       "div.page-inner",
-      h("h2.page-title", "\u2665 Favourite places"),
+      h("h2.page-title", "\u2665 Favorite places"),
       L.length ? h("div.fav-list", L.map((pl) => h(
         "div.fav-row",
         flag(pl.id, 28, (byCC[pl.id] || {}).flag),
@@ -2259,7 +2302,7 @@
       h("div.id-head", h("div.id-photo", "\u{1F4FB}"), h(
         "div",
         h("div.id-label", "PASSPORT \xB7 PASSEPORT \xB7 PASAPORTE"),
-        h("div.id-name", "Radio Traveller"),
+        h("div.id-name", "Radio Traveler"),
         h("div.dim.small", `Issued ${new Date(S2.createdAt).toLocaleDateString()}`)
       )),
       row("Stamps", S2.postcards.length),
@@ -2272,25 +2315,25 @@
       row("Miles earned (lifetime)", fmt(S2.milesLifetime)),
       row("Sets complete", `${Object.keys(S2.completedSets).length} / ${SETS.length}`),
       recent.length ? h("div.id-flags", recent.map((cc) => flag(cc, 24, (byCC[cc] || {}).flag))) : null,
-      h("div.mrz", "P<RADIO<<TRAVELLER<<<<<<<<<<<<<<<<<<<<<<<<<<", h("br"), `${String(S2.postcards.length).padStart(4, "0")}<<${String(countries2.size).padStart(3, "0")}<<${S2.createdAt.slice(0, 10).replace(/-/g, "")}<<<<<<<<<<<<<<<<`)
+      h("div.mrz", "P<RADIO<<TRAVELER<<<<<<<<<<<<<<<<<<<<<<<<<<", h("br"), `${String(S2.postcards.length).padStart(4, "0")}<<${String(countries2.size).padStart(3, "0")}<<${S2.createdAt.slice(0, 10).replace(/-/g, "")}<<<<<<<<<<<<<<<<`)
     );
   }
-  function honoursPage(S2) {
+  function honorsPage(S2) {
     const done = SETS.filter((s2) => S2.completedSets[s2.id]);
     return h(
       "div.page-inner",
-      h("h2.page-title", "Honours"),
+      h("h2.page-title", "Honors"),
       h("p.dim.small", "A special stamp for every completed album page."),
-      h("div.honours", SETS.map((s2) => {
+      h("div.honors", SETS.map((s2) => {
         const got = !!S2.completedSets[s2.id];
         return h(
-          "div.honour" + (got ? ".got" : ""),
+          "div.honor" + (got ? ".got" : ""),
           { title: got ? `${s2.name}: completed ${new Date(S2.completedSets[s2.id]).toLocaleDateString()}` : `${s2.name}: ${s2.desc}` },
           h("div.special-stamp", got ? s2.icon : "?"),
-          h("div.honour-name", got ? s2.name : "\xB7 \xB7 \xB7")
+          h("div.honor-name", got ? s2.name : "\xB7 \xB7 \xB7")
         );
       })),
-      h("div.dim.small.center", `${done.length} of ${SETS.length} honours`)
+      h("div.dim.small.center", `${done.length} of ${SETS.length} honors`)
     );
   }
   function setsPage(S2, sets, n, total) {
@@ -2346,6 +2389,7 @@
     return cc;
   }
   function buildLayout() {
+    setTempUnit(S.settings.units);
     const root = $("#app");
     root.innerHTML = "";
     app.milesEl = h("span.miles-val");
@@ -2357,8 +2401,8 @@
       h("button.miles", { title: "Miles: click to spend them in Duty Free", on: { click: () => openShop() } }, h("span.miles-icon", "\u2726"), app.milesEl, h("span.miles-unit", "mi")),
       h(
         "nav.nav",
-        h("button.btn.ghost", { on: { click: () => openAlbum(app) } }, "\u{1F4D4} Passport"),
-        h("button.btn.ghost", { on: { click: openShop } }, "\u{1F6CD} Duty Free"),
+        h("button.btn.ghost", { on: { click: () => openAlbum(app) } }, "\u{1F4D4}", h("span.nav-label", " Passport")),
+        h("button.btn.ghost", { on: { click: openShop } }, "\u{1F6CD}", h("span.nav-label", " Duty Free")),
         h("button.btn.ghost.icon", { title: "Settings & backup", on: { click: openSettings } }, "\u2699")
       )
     );
@@ -2485,7 +2529,7 @@
       if (i >= 0) L.splice(i, 1);
       else L.unshift({ ...item, savedAt: (/* @__PURE__ */ new Date()).toISOString() });
       save();
-      toast(i >= 0 ? `Removed from favourites` : `\u2665 Saved to favourites: ${item.name || item.art && item.art.title || ""}`, { icon: i >= 0 ? "\u2661" : "\u2665", ms: 2200 });
+      toast(i >= 0 ? `Removed from favorites` : `\u2665 Saved to favorites: ${item.name || item.art && item.art.title || ""}`, { icon: i >= 0 ? "\u2661" : "\u2665", ms: 2200 });
       if (kind === "places") {
         renderSide();
       }
@@ -2769,7 +2813,7 @@
     const t = S.trip;
     if (!t) return;
     if (t.tickets > 0) {
-      confirmBox("Head home?", `You still have ${t.tickets} unused ticket${t.tickets > 1 ? "s" : ""}. Everything you stamped stays in your passport either way.`, "Head home", "Keep travelling").then((ok) => ok && endTrip());
+      confirmBox("Head home?", `You still have ${t.tickets} unused ticket${t.tickets > 1 ? "s" : ""}. Everything you stamped stays in your passport either way.`, "Head home", "Keep traveling").then((ok) => ok && endTrip());
     } else endTrip();
   }
   function endTrip() {
@@ -2915,7 +2959,7 @@
           h("div.place-sub", [
             info && info.capital ? `Capital: ${info.capital}` : null,
             lt ? `\u{1F570} ${lt.label} local` : null,
-            p.wx ? `${wxIcon} ${p.wx.desc}, ${Math.round(p.wx.temp)}\xB0C` : null
+            p.wx ? `${wxIcon} ${p.wx.desc}, ${temp(p.wx.temp)}` : null
           ].filter(Boolean).join("  \xB7  ")),
           h(
             "div.badges",
@@ -3227,8 +3271,20 @@
       save();
       renderSide();
     });
+    const units = h(
+      "select",
+      { on: { change: (e) => {
+        S.settings.units = e.target.value;
+        setTempUnit(S.settings.units);
+        save();
+        renderPlaceCard();
+      } } },
+      h("option", { value: "F", selected: S.settings.units !== "C" }, "\xB0F (Fahrenheit)"),
+      h("option", { value: "C", selected: S.settings.units === "C" }, "\xB0C (Celsius)")
+    );
     const m = modal([
       h("h2", "\u2699 Settings & backup"),
+      h("label.toggle.units", h("div", h("b", "Temperature"), h("div.dim", "For weather on the radio and on your postcards.")), units),
       h("label.toggle", explorer, h("div", h("b", "Explorer Mode"), h("div.dim", "Adds \u201CMystery flights\u201D: you land somewhere unknown, listen, and guess the country on the map for bonus miles before stamping."))),
       h("h3", "Backup"),
       h("p.dim", "Your passport saves itself automatically after every change, in this browser's own storage for this site (localStorage, not cookies). It stays put between visits and restarts. You do not need to export after every session."),

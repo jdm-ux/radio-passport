@@ -53,13 +53,12 @@ export class WorldMap {
     const grat = s('g', { class: 'graticule' });
     for (let lng = -150; lng <= 150; lng += 30) grat.append(s('line', { x1: px(lng), y1: 0, x2: px(lng), y2: MAP_H }));
     for (let lat = -30; lat <= 60; lat += 30) grat.append(s('line', { x1: 0, y1: py(lat), x2: MAP_W, y2: py(lat) }));
-    this.svg.append(grat);
     this.gCountries = s('g', { class: 'countries' });
-    this.gNight = s('path', { class: 'night' });
+    this.gNight = s('path', { class: 'night', id: 'rp-night' });
     this.gDots = s('g', { class: 'dots' });
-    this.gMarks = s('g', { class: 'marks' });
+    this.gMarks = s('g', { class: 'marks', id: 'rp-marks' });
     this.gFlight = s('g', { class: 'flight' });
-    this.svg.append(this.gCountries, this.gNight, this.gDots, this.gMarks, this.gFlight);
+    this.svg.append(grat, this.gCountries, this.gNight, this.gDots, this.gMarks);
 
     this.els = {};
     for (const c of COUNTRIES) {
@@ -75,6 +74,19 @@ export class WorldMap {
         (this.els[c.cc] = this.els[c.cc] || []).push(dot);
       }
     }
+    // The world wraps sideways: a copy each side of the main map, so you can pan (and fly) across
+    // the Pacific. Countries and dots are real clones (clickable, tracked in this.els); the night
+    // shading and markers are mirrored with <use>.
+    this.allDots = [...this.gDots.children];
+    for (const off of [-MAP_W, MAP_W]) {
+      const g = s('g', { class: 'world-copy', transform: `translate(${off},0)` });
+      const cs = this.gCountries.cloneNode(true), ds = this.gDots.cloneNode(true);
+      for (const e of [...cs.children, ...ds.children]) this.els[e.dataset.cc].push(e);
+      this.allDots.push(...ds.children);
+      g.append(grat.cloneNode(true), cs, s('use', { href: '#rp-night' }), ds, s('use', { href: '#rp-marks' }));
+      this.svg.append(g);
+    }
+    this.svg.append(this.gFlight);
     this.tip = h('div.map-tip');
     root.append(this.svg, this.tip);
     this._bindPanZoom();
@@ -122,15 +134,26 @@ export class WorldMap {
     return new Promise(res => {
       const a = byCC[fromCC], b = byCC[toCC];
       if (!b) return res();
-      const ax = a ? a.x : b.x - 60, ay = a ? a.y : b.y + 40;
+      let ax = a ? a.x : b.x - 60, ay = a ? a.y : b.y + 40;
+      // take the shorter way round the globe (e.g. Tokyo → Los Angeles crosses the Pacific)
+      if (b.x - ax > MAP_W / 2) ax += MAP_W; else if (ax - b.x > MAP_W / 2) ax -= MAP_W;
       const mx = (ax + b.x) / 2, my = Math.min(ay, b.y) - Math.max(25, Math.hypot(b.x - ax, b.y - ay) * 0.3);
       const d = `M${ax},${ay} Q${mx},${my} ${b.x},${b.y}`;
       const path = s('path', { d, class: 'flight-path' });
       const plane = s('text', { class: 'plane' }); plane.textContent = '✈';
       this.gFlight.innerHTML = ''; this.gFlight.append(path, plane);
       const len = path.getTotalLength();
-      const t0 = performance.now(), dur = 1500;
-      const sc = this.vb.w / MAP_W;
+      // frame both ends if either is off screen
+      const v = this.vb, pad = 40;
+      const inView = (x, y) => x > v.x && x < v.x + v.w && y > v.y && y < v.y + v.h;
+      let wait = 0;
+      if (!inView(ax, ay) || !inView(b.x, b.y)) {
+        const x0 = Math.min(ax, b.x) - pad, x1 = Math.max(ax, b.x) + pad, y0 = Math.min(ay, b.y, my) - pad, y1 = Math.max(ay, b.y) + pad;
+        const w = Math.max(v.w, x1 - x0, (y1 - y0) * MAP_W / MAP_H);
+        this._animateTo((x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w * MAP_H / MAP_W / 2, w, true);
+        wait = 650;
+      }
+      let t0, dur = 1500, sc;
       const step = () => {
         const k = Math.min(1, (performance.now() - t0) / dur), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
         const p = path.getPointAtLength(len * e), p2 = path.getPointAtLength(Math.min(len, len * e + 1));
@@ -141,15 +164,16 @@ export class WorldMap {
         path.style.strokeDasharray = `${len * e} ${len}`;
         if (k < 1) requestAnimationFrame(step); else setTimeout(() => { this.gFlight.innerHTML = ''; res(); }, 250);
       };
-      step();
+      // the flight layer isn't mirrored, so keep the camera in the copy that holds the path
+      setTimeout(() => { t0 = performance.now(); sc = this.vb.w / MAP_W; step(); }, wait);
     });
   }
 
   // ── pan & zoom ─────────────────────────────────────────────
-  _setVB(x, y, w) {
+  _setVB(x, y, w, noWrap = false) {
     w = Math.max(70, Math.min(MAP_W, w));
     const hh = w * MAP_H / MAP_W;
-    x = Math.max(-w * 0.1, Math.min(MAP_W - w * 0.9, x));
+    if (!noWrap) x = ((x % MAP_W) + MAP_W * 1.5) % MAP_W - MAP_W / 2; // endless sideways
     y = Math.max(-hh * 0.1, Math.min(MAP_H - hh * 0.9, y));
     this.vb = { x, y, w, h: hh };
     this.svg.setAttribute('viewBox', `${x} ${y} ${w} ${hh}`);
@@ -158,7 +182,7 @@ export class WorldMap {
   _scaleMarks() {
     const k = this.vb.w / MAP_W;
     this.svg.style.setProperty('--k', k);
-    for (const d of this.gDots.children) d.setAttribute('r', Math.max(0.9, 3.2 * k));
+    for (const d of this.allDots) d.setAttribute('r', Math.max(0.9, 3.2 * k));
     for (const t of this.gMarks.querySelectorAll('text')) t.setAttribute('font-size', Math.max(5, 16 * k));
     for (const p of this.gMarks.querySelectorAll('.pin')) {
       const tr = p.getAttribute('transform').replace(/ scale\(.*\)/, '');
@@ -195,11 +219,13 @@ export class WorldMap {
     const c = byCC[cc]; if (!c) return;
     this._animateTo(c.x - w / 2, c.y - w * MAP_H / MAP_W / 2, w);
   }
-  _animateTo(x, y, w) {
+  _animateTo(x, y, w, noWrap = false) {
     const a = { ...this.vb }, t0 = performance.now(), dur = 600;
+    // head for whichever copy of the target is nearest (so going to Fiji from Hawaii doesn't cross Africa)
+    if (!noWrap) { const cx = a.x + a.w / 2, tx = x + w / 2; x += Math.round((cx - tx) / MAP_W) * MAP_W; }
     const step = () => {
       const k = Math.min(1, (performance.now() - t0) / dur), e = 1 - Math.pow(1 - k, 3);
-      this._setVB(a.x + (x - a.x) * e, a.y + (y - a.y) * e, a.w + (w - a.w) * e);
+      this._setVB(a.x + (x - a.x) * e, a.y + (y - a.y) * e, a.w + (w - a.w) * e, noWrap);
       if (k < 1) requestAnimationFrame(step);
     };
     step();

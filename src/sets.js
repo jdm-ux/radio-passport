@@ -4,7 +4,7 @@ import { REGIONS } from './config.js';
 // A postcard carries: cc, region, languages[], genres[], localHour, wxKind, temp, votes,
 // rarity, holiday (name|null), daily (bool), heardAt (ISO).
 
-// ── genre & language normalisation ───────────────────────────
+// ── genre & language normalization ───────────────────────────
 const GENRES = [
   ['jazz', /jazz|swing|bebop|bossa/],
   ['classical', /classical|klassik|baroque|opera|symphon|orchestr|chamber/],
@@ -109,8 +109,8 @@ export const SETS = [
   { id: 'rain', name: 'Rain on the Roof', icon: '🌧️', group: 'Weather', reward: 200, desc: '3 stations heard while it was raining there', ...count(3, p => p.wxKind === 'rain') },
   { id: 'fog', name: 'Foghorn', icon: '🌫️', group: 'Weather', reward: 200, desc: 'Heard while fog lay over the town', ...count(1, p => p.wxKind === 'fog') },
   { id: 'storm', name: 'Storm Chaser', icon: '⛈️', group: 'Weather', reward: 300, desc: 'Heard during a thunderstorm', ...count(1, p => p.wxKind === 'storm') },
-  { id: 'heat', name: 'Heatwave', icon: '🌡️', group: 'Weather', reward: 200, desc: 'Heard while it was 30 °C or hotter there', ...count(1, p => p.temp >= 30) },
-  { id: 'freeze', name: 'Deep Freeze', icon: '🧊', group: 'Weather', reward: 250, desc: 'Heard while it was −10 °C or colder there', ...count(1, p => p.temp <= -10) },
+  { id: 'heat', name: 'Heatwave', icon: '🌡️', group: 'Weather', reward: 200, desc: 'Heard while it was 86 °F (30 °C) or hotter there', ...count(1, p => p.temp >= 30) },
+  { id: 'freeze', name: 'Deep Freeze', icon: '🧊', group: 'Weather', reward: 250, desc: 'Heard while it was 14 °F (−10 °C) or colder there', ...count(1, p => p.temp <= -10) },
 
   // Genres
   { id: 'jazz', name: 'Jazz Club', icon: '🎷', group: 'Genres', reward: 250, desc: '5 jazz stations', ...count(5, p => p.genres.includes('jazz')) },

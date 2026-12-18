@@ -25,6 +25,10 @@ function append(el, kids) {
   }
 }
 export const $ = (s, r = document) => r.querySelector(s);
+// temperature in the player's chosen unit (°F by default)
+let tempUnit = 'F';
+export const setTempUnit = u => { tempUnit = u === 'C' ? 'C' : 'F'; };
+export const temp = c => (c === null || c === undefined) ? '' : tempUnit === 'C' ? `${Math.round(c)}°C` : `${Math.round(c * 9 / 5 + 32)}°F`;
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const fmt = n => Math.round(n).toLocaleString('en-US');
 

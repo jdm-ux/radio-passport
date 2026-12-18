@@ -1,8 +1,8 @@
-// The passport album: a browsable book of ID page, honours, set pages and postcards.
+// The passport album: a browsable book of ID page, honors, set pages and postcards.
 import { SETS, setProgress, GENRE_LABEL, cap } from './sets.js';
 import { INKS, COVERS, REGIONS } from './config.js';
 import { getState } from './store.js';
-import { h, fmt, flag, modal } from './ui.js';
+import { h, fmt, flag, modal, temp } from './ui.js';
 import { audio } from './audio.js';
 import { byCC } from './map.js';
 
@@ -12,7 +12,7 @@ const RARITY_MARK = { common: '●', uncommon: '◆', rare: '★', legendary: '�
 export function heart(kind, itemFn, label = '') {
   const app = window.radioPassport;
   const b = h('button.heart', { type: 'button' });
-  const paint = on => { b.textContent = (on ? '♥' : '♡') + (label ? ' ' + label : ''); b.classList.toggle('on', on); b.title = on ? 'Remove from favourites' : 'Add to favourites'; };
+  const paint = on => { b.textContent = (on ? '♥' : '♡') + (label ? ' ' + label : ''); b.classList.toggle('on', on); b.title = on ? 'Remove from favorites' : 'Add to favorites'; };
   paint(app && app.fav.has(kind, itemFn().id));
   b.addEventListener('click', e => { e.stopPropagation(); paint(app.fav.toggle(kind, itemFn())); });
   return b;
@@ -23,7 +23,7 @@ export function momentLine(p) {
   if (p.localLabel) bits.push(`Heard ${p.localLabel} local`);
   else bits.push(`Heard ${new Date(p.heardAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`);
   if (p.wxDesc) bits.push(p.wxDesc);
-  if (p.temp !== null && p.temp !== undefined) bits.push(`${p.temp}°C`);
+  if (p.temp !== null && p.temp !== undefined) bits.push(temp(p.temp));
   return bits.join(' · ');
 }
 
@@ -86,7 +86,7 @@ export function artWhy(p) {
   return {
     city: `Made in ${w.place}, where this station is based. The Art Institute of Chicago has ${n} public-domain piece${w.total === 1 ? '' : 's'} with images from there. ${pick}`,
     origin: `The Art Institute of Chicago lists ${w.place} as this piece's place of origin. It's one of ${n} such public-domain works with images. ${pick}`,
-    keyword: `No works in the Art Institute's catalogue list ${w.place} as their place of origin, so this one came from a keyword search for “${w.place}” (${n} results). The connection may be loose.`,
+    keyword: `No works in the Art Institute's catalog list ${w.place} as their place of origin, so this one came from a keyword search for “${w.place}” (${n} results). The connection may be loose.`,
     'met-geo': `The Met links this piece to ${w.place} geographically. It's one of ${n} public-domain works with images tied to it. ${pick}`,
     'met-keyword': `This came from a keyword search of The Met's collection for “${w.place}” (${n} results), so the connection may be loose. ${pick}`,
   }[w.kind] || '';
@@ -133,7 +133,7 @@ export function renderPostcardFull(p, { animateStamp = false } = {}) {
     h('div.pf-tags', (p.genres || []).map(g => h('span.tag', GENRE_LABEL[g] || g)), (p.languages || []).map(l => h('span.tag.lang', cap(l)))),
     h('div.pf-actions',
       h('button.btn', { on: { click: () => app && app.replay(p) } }, '▶ Play live'),
-      heart('stations', () => ({ id: p.uuid, name: p.name, url: p.url, cc: p.cc, state: p.state, homepage: p.homepage || '' }), 'Favourite'),
+      heart('stations', () => ({ id: p.uuid, name: p.name, url: p.url, cc: p.cc, state: p.state, homepage: p.homepage || '' }), 'Favorite'),
       p.homepage ? h('a.btn.ghost', { href: p.homepage, target: '_blank', rel: 'noopener' }, 'Station website') : null,
       h('span.dim.small', `✦ ${p.miles} mi`)),
   );
@@ -159,7 +159,7 @@ export function openAlbum() {
   const next = h('button.btn.ghost', { on: { click: () => go(1) } }, '▶');
   const firstOf = kind => pages.findIndex(p => p.kind === kind);
   const tabs = h('div.album-tabs',
-    [['id', '🪪 Identity'], ['sets', '🧩 Sets'], ['cards', '🖼 Postcards'], ['favs', '♥ Favourites']].map(([k, label]) =>
+    [['id', '🪪 Identity'], ['sets', '🧩 Sets'], ['cards', '🖼 Postcards'], ['favs', '♥ Favorites']].map(([k, label]) =>
       h('button.tab', { on: { click: () => { const i = firstOf(k); if (i >= 0) jump(i); } } }, label)));
   const cover = COVERS[S.cosmetics.cover];
   const wrap = h('div.album', { style: { '--cover': cover.color, '--cover-accent': cover.accent } }, tabs, book, h('div.album-nav', prev, pageNo, next));
@@ -188,6 +188,13 @@ export function openAlbum() {
     setTimeout(swap, 180);
     setTimeout(() => book.classList.remove('flip-next', 'flip-prev'), 420);
   };
+  // swipe to turn pages on touch screens
+  let sw = null;
+  book.addEventListener('touchstart', e => { const t = e.touches[0]; sw = e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null; }, { passive: true });
+  book.addEventListener('touchend', e => {
+    if (!sw) return; const t = e.changedTouches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y; sw = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
+  }, { passive: true });
   const key = e => { if (e.key === 'ArrowRight') go(1); if (e.key === 'ArrowLeft') go(-1); };
   window.addEventListener('keydown', key);
   window.addEventListener('resize', render);
@@ -200,7 +207,7 @@ function blank() { return h('div.page-inner.blank', h('div.watermark', '✈')); 
 function buildPages(S) {
   const pages = [];
   pages.push({ kind: 'id', render: () => idPage(S) });
-  pages.push({ kind: 'id', render: () => honoursPage(S) });
+  pages.push({ kind: 'id', render: () => honorsPage(S) });
   // set pages: 3 per page, grouped
   const perPage = 3;
   for (let i = 0; i < SETS.length; i += perPage) {
@@ -221,12 +228,12 @@ function buildPages(S) {
   return pages;
 }
 
-// ── favourites pages ─────────────────────────────────────────
+// ── favorites pages ─────────────────────────────────────────
 const empty = t => h('p.dim.center.empty-small', t);
 function favStationsPage(S) {
   const app = window.radioPassport;
   const L = S.favorites.stations;
-  return h('div.page-inner', h('h2.page-title', '♥ Favourite stations'),
+  return h('div.page-inner', h('h2.page-title', '♥ Favorite stations'),
     L.length ? h('div.fav-list', L.map(st => h('div.fav-row',
       flag(st.cc, 28, (byCC[st.cc] || {}).flag),
       h('div.fav-text', h('b', st.name), h('div.dim.small', [st.state, (byCC[st.cc] || {}).name].filter(Boolean).join(', '))),
@@ -236,7 +243,7 @@ function favStationsPage(S) {
 }
 function favArtPage(S) {
   const L = S.favorites.art;
-  return h('div.page-inner', h('h2.page-title', '♥ Favourite artworks'),
+  return h('div.page-inner', h('h2.page-title', '♥ Favorite artworks'),
     L.length ? h('div.fav-art-grid', L.map(f => h('button.fav-art', { title: f.art.title, on: { click: () => openArtwork(f) } },
       h('div.fav-art-img', artBlock(f)), h('div.fav-art-title', f.art.title || 'Untitled'), h('div.dim.small', f.country))))
       : empty('Tap ♡ next to an artwork on a postcard to hang it here.'));
@@ -245,7 +252,7 @@ function favPlacesPage(S) {
   const app = window.radioPassport;
   const L = S.favorites.places;
   const n = cc => S.postcards.filter(p => p.cc === cc).length;
-  return h('div.page-inner', h('h2.page-title', '♥ Favourite places'),
+  return h('div.page-inner', h('h2.page-title', '♥ Favorite places'),
     L.length ? h('div.fav-list', L.map(pl => h('div.fav-row',
       flag(pl.id, 28, (byCC[pl.id] || {}).flag), h('div.fav-text', h('b', pl.name), h('div.dim.small', `${n(pl.id)} stamp${n(pl.id) === 1 ? '' : 's'}`)),
       h('button.btn.ghost.small-btn', { on: { click: e => { e.target.closest('.modal').querySelector('.modal-x').click(); app.showPlace(pl.id); } } }, '🗺 On the map'),
@@ -275,26 +282,26 @@ function idPage(S) {
   const row = (k, v) => h('div.id-row', h('span', k), h('b', v));
   const recent = [...new Set([...S.postcards].reverse().map(p => p.cc))].slice(0, 24);
   return h('div.page-inner.id-page',
-    h('div.id-head', h('div.id-photo', '📻'), h('div', h('div.id-label', 'PASSPORT · PASSEPORT · PASAPORTE'), h('div.id-name', 'Radio Traveller'),
+    h('div.id-head', h('div.id-photo', '📻'), h('div', h('div.id-label', 'PASSPORT · PASSEPORT · PASAPORTE'), h('div.id-name', 'Radio Traveler'),
       h('div.dim.small', `Issued ${new Date(S.createdAt).toLocaleDateString()}`))),
     row('Stamps', S.postcards.length), row('Countries', countries.size), row('Regions heard', `${regions.size} / ${Object.keys(REGIONS).length}`),
     row('Languages', langs.size), row('Genres', genres.size), row('Legendary finds', legend),
     row('Trips', S.tripCount), row('Miles earned (lifetime)', fmt(S.milesLifetime)), row('Sets complete', `${Object.keys(S.completedSets).length} / ${SETS.length}`),
     recent.length ? h('div.id-flags', recent.map(cc => flag(cc, 24, (byCC[cc] || {}).flag))) : null,
-    h('div.mrz', 'P<RADIO<<TRAVELLER<<<<<<<<<<<<<<<<<<<<<<<<<<', h('br'), `${String(S.postcards.length).padStart(4, '0')}<<${String(countries.size).padStart(3, '0')}<<${S.createdAt.slice(0, 10).replace(/-/g, '')}<<<<<<<<<<<<<<<<`));
+    h('div.mrz', 'P<RADIO<<TRAVELER<<<<<<<<<<<<<<<<<<<<<<<<<<', h('br'), `${String(S.postcards.length).padStart(4, '0')}<<${String(countries.size).padStart(3, '0')}<<${S.createdAt.slice(0, 10).replace(/-/g, '')}<<<<<<<<<<<<<<<<`));
 }
 
-function honoursPage(S) {
+function honorsPage(S) {
   const done = SETS.filter(s => S.completedSets[s.id]);
   return h('div.page-inner',
-    h('h2.page-title', 'Honours'),
+    h('h2.page-title', 'Honors'),
     h('p.dim.small', 'A special stamp for every completed album page.'),
-    h('div.honours', SETS.map(s => {
+    h('div.honors', SETS.map(s => {
       const got = !!S.completedSets[s.id];
-      return h('div.honour' + (got ? '.got' : ''), { title: got ? `${s.name}: completed ${new Date(S.completedSets[s.id]).toLocaleDateString()}` : `${s.name}: ${s.desc}` },
-        h('div.special-stamp', got ? s.icon : '?'), h('div.honour-name', got ? s.name : '· · ·'));
+      return h('div.honor' + (got ? '.got' : ''), { title: got ? `${s.name}: completed ${new Date(S.completedSets[s.id]).toLocaleDateString()}` : `${s.name}: ${s.desc}` },
+        h('div.special-stamp', got ? s.icon : '?'), h('div.honor-name', got ? s.name : '· · ·'));
     })),
-    h('div.dim.small.center', `${done.length} of ${SETS.length} honours`));
+    h('div.dim.small.center', `${done.length} of ${SETS.length} honors`));
 }
 
 function setsPage(S, sets, n, total) {
