@@ -3,6 +3,9 @@
 // so crossfades are done by ramping the element's volume against the static gain.
 import { CONFIG } from './config.js';
 
+// a fraction of a second of silence, used to "prime" the players on the first tap
+const SILENCE = 'data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
+
 class AudioEngine {
   constructor() {
     this.ctx = null;
@@ -16,6 +19,12 @@ class AudioEngine {
     this.listeners = new Set();
     this._fade = null;
     this._streamFade = 1;        // crossfade multiplier for the stream (0..1)
+    // Two reusable players, taken in turn (one can fade out while the next starts). Reusing them
+    // matters on iPhone/iPad: Safari only lets a player start without a tap once a tap has started
+    // it, so both are "primed" with a moment of silence on the first tap (see unlock()).
+    this.players = [new Audio(), new Audio()];
+    this.players.forEach(el => { el.preload = 'none'; el.setAttribute('playsinline', ''); });
+    this._turn = 0;
   }
 
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
@@ -30,6 +39,14 @@ class AudioEngine {
       this._buildStatic();
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
+    for (const el of this.players) {
+      if (el._primed || el._priming || el === this.el) continue;
+      el._priming = true;
+      el.src = SILENCE; el.muted = true;
+      const p = el.play();
+      const done = ok => { el._priming = false; if (ok) el._primed = true; if (el !== this.el) { el.pause(); el.muted = false; } };
+      if (p && p.then) p.then(() => done(true), () => done(false)); else done(true);
+    }
   }
 
   _buildStatic() {
@@ -99,23 +116,49 @@ class AudioEngine {
     this.station = station;
     this.status = 'connecting';
     this._emit({ station });
-    const el = new Audio();
+    const el = this.players[this._turn++ % 2];
+    const off = new AbortController(); // drops this tune's listeners when it ends
+    el._off && el._off.abort(); el._off = off;
+    el._priming = false; el.muted = this.muted;
     el.preload = 'none';
-    el.crossOrigin = null; // plain playback; no CORS needed
+    el.removeAttribute('crossorigin'); // plain playback; no CORS needed
     this.el = el;
     this._streamFade = 0;
     this._apply();
-    let started = false;
+    let started = false, tries = 0, timer;
+    const begin = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (!started) fail('timeout'); }, CONFIG.DEAD_STREAM_SECONDS * 1000);
+      el.src = station.url;
+      const p = el.play();
+      if (p && p.catch) p.catch(err => {
+        if (token !== this.token) return;
+        if (err && err.name === 'NotAllowedError') { clearTimeout(timer); this.status = 'blocked'; this._emit({ station }); }
+        else if (err && err.name !== 'AbortError') fail('play-failed');
+      });
+    };
+    // a stream that hasn't started gets one more try (slow phones, sleepy servers) before it's dead
+    const fail = why => {
+      if (token !== this.token) return;
+      if (!started && tries < CONFIG.STREAM_RETRIES) {
+        tries++; clearTimeout(timer);
+        this._emit({ station, retrying: tries });
+        try { el.pause(); el.removeAttribute('src'); el.load(); } catch { /* ignore */ }
+        setTimeout(() => { if (token === this.token) begin(); }, 800);
+        return;
+      }
+      dead(why);
+    };
     const dead = (why) => {
       if (token !== this.token) return;
       clearTimeout(timer);
-      this._killEl(el);
       if (this.el === el) this.el = null;
+      this._killEl(el);
       this.status = started ? 'lost' : 'dead';
       this.setStatic(1);
       this._emit({ station, why });
     };
-    const timer = setTimeout(() => { if (!started) dead('timeout'); }, CONFIG.DEAD_STREAM_SECONDS * 1000);
+    const L = { signal: off.signal };
     el.addEventListener('playing', () => {
       if (token !== this.token) return;
       if (!started) {
@@ -124,16 +167,14 @@ class AudioEngine {
         this._crossfadeIn(token, liveStatic);
         this._emit({ station });
       } else if (this.status === 'buffering') { this.status = 'live'; this._emit({ station }); }
-    });
+    }, L);
     el.addEventListener('waiting', () => {
       if (token !== this.token || !started) return;
       this.status = 'buffering'; this._emit({ station });
-    });
-    el.addEventListener('error', () => dead('error'));
-    el.addEventListener('ended', () => dead('ended'));
-    el.src = station.url;
-    const p = el.play();
-    if (p && p.catch) p.catch(err => { if (err && err.name === 'NotAllowedError') { this.status = 'blocked'; this._emit({ station }); } else dead('play-failed'); });
+    }, L);
+    el.addEventListener('error', () => { if (el.getAttribute('src')) fail('error'); }, L);
+    el.addEventListener('ended', () => dead('ended'), L);
+    begin();
     return token;
   }
 
@@ -153,6 +194,8 @@ class AudioEngine {
   }
 
   _killEl(el) {
+    if (el === this.el) return; // already reused for the next station
+    el._off && el._off.abort();
     try { el.pause(); el.removeAttribute('src'); el.load(); } catch { /* ignore */ }
   }
 
@@ -161,9 +204,10 @@ class AudioEngine {
     this.token++;
     cancelAnimationFrame(this._fade);
     if (this.el) {
-      const el = this.el, v0 = el.volume, t0 = performance.now();
+      const el = this.el, v0 = el.volume, t0 = performance.now(), off = el._off;
       this.el = null;
       const fade = () => { // quick fade out so it doesn't click
+        if (el._off !== off) return; // this player was already picked up for the next station
         const k = Math.min(1, (performance.now() - t0) / 250);
         try { el.volume = v0 * (1 - k); } catch { /* ignore */ }
         if (k < 1) requestAnimationFrame(fade); else this._killEl(el);

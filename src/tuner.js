@@ -123,8 +123,9 @@ export class Tuner {
     // knob: rotational drag
     let drag = null;
     const center = () => { const r = this.knob.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+    const unblock = () => { audio.unlock(); if (audio.status === 'blocked' && this.tuned) this._open(this.tuned); };
     this.knob.addEventListener('pointerdown', e => {
-      audio.unlock();
+      unblock();
       this.knob.setPointerCapture(e.pointerId);
       const [cx, cy] = center();
       drag = { a: Math.atan2(e.clientY - cy, e.clientX - cx) };
@@ -147,7 +148,7 @@ export class Tuner {
     // dial window: click / drag the needle directly
     let sdrag = false;
     const toF = e => { const r = this.scale.getBoundingClientRect(); return F_MIN + (e.clientX - r.left) / r.width * (F_MAX - F_MIN); };
-    this.scale.addEventListener('pointerdown', e => { audio.unlock(); sdrag = true; this.scale.setPointerCapture(e.pointerId); this.setFreq(toF(e)); });
+    this.scale.addEventListener('pointerdown', e => { unblock(); sdrag = true; this.scale.setPointerCapture(e.pointerId); this.setFreq(toF(e)); });
     this.scale.addEventListener('pointermove', e => { if (sdrag) this.setFreq(toF(e)); });
     this.scale.addEventListener('pointerup', () => { sdrag = false; });
     this._key = e => {
@@ -239,6 +240,23 @@ export class Tuner {
     this.o.onTuned && this.o.onTuned(st);
   }
 
+  /** A station that never started is off the air: let another one from the country take its frequency. */
+  async _swapIn(old) {
+    const idx = this.o.stations.indexOf(old);
+    const rep = await this.o.onDead(old, idx);
+    if (!rep || this.o.stations[idx] !== old || !this.markers) return;
+    this.o.stations[idx] = rep;
+    if (this.o.found[old.uuid]) this.o.found[rep.uuid] = true;
+    delete this.o.dead[old.uuid];
+    this._swapped = rep;
+    this.o.onChange && this.o.onChange();
+    if (this.target === old) {
+      this.target = rep; this.tuned = null;
+      this._render();
+      setTimeout(() => { if (this.target === rep && !this.tuned) this._open(rep); }, 1400);
+    } else this._render();
+  }
+
   _retry() {
     const st = this.target; if (!st) return;
     delete this.o.dead[st.uuid];
@@ -249,9 +267,11 @@ export class Tuner {
 
   _onAudio(ev) {
     if (!this.tuned || ev.station !== this.tuned) { this._render(); return; }
+    this._retrying = ev.retrying ? this.tuned : null;
     if (ev.status === 'dead' || ev.status === 'lost') {
       this.o.dead[this.tuned.uuid] = true;
       this.o.onChange && this.o.onChange();
+      if (ev.status === 'dead' && this.o.onDead) this._swapIn(this.tuned);
     }
     if (ev.status === 'live') this._lastMedia = audio.mediaTime();
     this._apply();
@@ -321,10 +341,10 @@ export class Tuner {
       note = 'Nothing reaches us on this frequency right now. No harm done.';
     } else if (status === 'connecting') {
       this.dispName.textContent = name;
-      this.dispMeta.textContent = 'Tuning in…';
+      this.dispMeta.textContent = this._retrying === st ? 'Faint signal… trying again' : 'Tuning in…';
     } else if (status === 'blocked') {
       this.dispName.textContent = name;
-      this.dispMeta.textContent = 'Click the knob to let the browser play audio';
+      this.dispMeta.textContent = 'Tap the knob to let your browser play it';
     } else {
       this.dispName.textContent = name;
       this.dispMeta.textContent = meta + (status === 'buffering' ? ' · buffering…' : '');
@@ -334,6 +354,7 @@ export class Tuner {
     const tagHtml = showTags ? st.tags.slice(0, 6).map(t => `<span>${esc(t)}</span>`).join('') : '';
     if (this.dispTags._h !== tagHtml) { this.dispTags.innerHTML = tagHtml; this.dispTags._h = tagHtml; }
     if (st && this._justFound === st && (status === 'live' || status === 'connecting')) note = note || '✦ New signal found!';
+    if (st && this._swapped === st && (status === 'live' || status === 'connecting' || status === 'static')) note = '📡 The last station went off the air. Another drifted onto this frequency…';
     this.dispNote.textContent = note;
     const nFound = o.stations.filter(s => o.found[s.uuid]).length;
     this.foundLabel.textContent = `${nFound}/${o.stations.length} found`;

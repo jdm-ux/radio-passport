@@ -58,8 +58,10 @@ Then open <http://localhost:8000>. A local server uses a separate save from doub
 5. **Stamp it.** You get a postcard with the station, city, a Wikipedia blurb, a public-domain artwork
    and a snapshot of the moment ("Heard 2:14 a.m. local · fog · 39 °F"). Click **ⓘ About this artwork**
    for the artist, date, medium, dimensions, museum notes, and why that piece was chosen.
-6. **Dead signals.** A stream that hasn't started within 6 s becomes a *dead signal*. Static plays,
-   the dial marks it ×, and you lose nothing (there's a "try again" link).
+6. **Dead signals.** A stream gets 10 s to start, and one more try. If it still won't play, it's off
+   the air: another station from that country drifts onto the same frequency and starts playing
+   (up to twice per frequency). Stations that were dead for you are skipped for the next few days.
+   You lose nothing either way.
 7. **Head home** when you're done. You get a trip summary: stamps, miles, set progress.
 
 **Progression:** miles (scaled by rarity, plus bonuses for a new country, language, genre,
@@ -125,7 +127,10 @@ All in **`js/config.js`**. Edit it and reload the page; no rebuild needed:
 | `BASE_STATIONS_PER_DIAL` | 8 | stations on each dial before upgrades |
 | `BACKUP_REMINDER_DAYS` | 14 | days since the last export before a backup reminder (after 5+ new stamps) |
 | `LOCK_SECONDS` | 30 | seconds of live audio before you can stamp |
-| `DEAD_STREAM_SECONDS` | 6 | how long a stream may take to start before it's a dead signal |
+| `DEAD_STREAM_SECONDS` | 10 | how long a stream may take to start before it counts as failed |
+| `STREAM_RETRIES` | 1 | extra tries for a stream that fails to start, before it's a dead signal |
+| `SPARE_STATIONS_PER_SLOT` | 2 | when a station is off the air, swap in up to this many others on the same frequency |
+| `OFF_AIR_MEMORY_DAYS` | 3 | stations that were dead for you are skipped when drawing dials for this long |
 | `CAPTURE_BY_RARITY` | 0.3 / 0.22 / 0.16 / 0.12 | MHz either side of a station where you hear it (common → legendary). Bigger = easier |
 | `HINT_RANGE_MHZ` | 1.0 | how far away the "warmer" hints (thinner static, whistle) start |
 | `LOCK_MIN_SIGNAL` | 0.55 | how precisely you must be tuned for the lock to fill (0 = anywhere in range, 1 = dead center) |

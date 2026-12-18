@@ -256,7 +256,9 @@
       codec: s2.codec || "",
       bitrate: s2.bitrate || 0,
       https: /^https:/i.test(s2.url_resolved || ""),
-      rarity: rarityOf(s2.votes, s2.clickcount)
+      rarity: rarityOf(s2.votes, s2.clickcount),
+      // someone really listened in the past week: a good sign it plays for real listeners too
+      recent: !!s2.clicktimestamp_iso8601 && Date.now() - Date.parse(s2.clicktimestamp_iso8601) < 7 * 864e5
     };
   }
   function validStation(s2) {
@@ -265,11 +267,11 @@
     const u = s2.url_resolved;
     if (!u || !/^https?:\/\//i.test(u)) return false;
     if (PLAYLIST_EXT.test(u)) return false;
-    if (location.protocol === "https:" && !/^https:/i.test(u)) return false;
+    if (location.protocol === "https:" && (!/^https:/i.test(u) || s2.ssl_error === 1)) return false;
     return codecPlayable(s2.codec);
   }
   function getStations(cc) {
-    const key = "st:" + cc;
+    const key = "st2:" + cc;
     const hit = cacheGet(key);
     if (hit) return Promise.resolve(hit);
     return once(key, async () => {
@@ -304,10 +306,31 @@
     } catch {
     }
   }
-  function pickStations(list, n, collected = /* @__PURE__ */ new Set()) {
-    const shuffled = [...list].sort(() => Math.random() - 0.5);
-    const score = (s2) => (s2.https ? 0 : 2) + (collected.has(s2.uuid) ? 4 : 0) + Math.random() * 1.5;
-    return shuffled.sort((a, b) => score(a) - score(b)).slice(0, n);
+  function pickStations(list, n, collected = /* @__PURE__ */ new Set(), exclude = /* @__PURE__ */ new Set()) {
+    const off = offAirSet();
+    let pool = list.filter((s2) => !exclude.has(s2.uuid) && !off.has(s2.uuid));
+    if (pool.length < n) pool = list.filter((s2) => !exclude.has(s2.uuid));
+    const score = (s2) => (s2.https ? 0 : 2) + (collected.has(s2.uuid) ? 4 : 0) + (s2.recent ? 0 : 1.2) + Math.random() * 1.5;
+    return [...pool].sort(() => Math.random() - 0.5).sort((a, b) => score(a) - score(b)).slice(0, n);
+  }
+  var OFF_KEY = "rp.offair";
+  function offAirMap() {
+    try {
+      const m = JSON.parse(localStorage.getItem(OFF_KEY) || "{}"), keep = CONFIG.OFF_AIR_MEMORY_DAYS * 864e5, now = Date.now();
+      for (const k in m) if (now - m[k] > keep) delete m[k];
+      return m;
+    } catch {
+      return {};
+    }
+  }
+  var offAirSet = () => new Set(Object.keys(offAirMap()));
+  function markOffAir(uuid) {
+    const m = offAirMap();
+    m[uuid] = Date.now();
+    try {
+      localStorage.setItem(OFF_KEY, JSON.stringify(m));
+    } catch {
+    }
   }
   function registerClick(uuid) {
     rb(`/json/url/${encodeURIComponent(uuid)}`).catch(() => {
@@ -605,6 +628,7 @@
   }
 
   // src/audio.js
+  var SILENCE = "data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==";
   var AudioEngine = class {
     constructor() {
       this.ctx = null;
@@ -618,6 +642,12 @@
       this.listeners = /* @__PURE__ */ new Set();
       this._fade = null;
       this._streamFade = 1;
+      this.players = [new Audio(), new Audio()];
+      this.players.forEach((el) => {
+        el.preload = "none";
+        el.setAttribute("playsinline", "");
+      });
+      this._turn = 0;
     }
     on(fn) {
       this.listeners.add(fn);
@@ -635,6 +665,23 @@
         this._buildStatic();
       }
       if (this.ctx.state === "suspended") this.ctx.resume();
+      for (const el of this.players) {
+        if (el._primed || el._priming || el === this.el) continue;
+        el._priming = true;
+        el.src = SILENCE;
+        el.muted = true;
+        const p = el.play();
+        const done = (ok) => {
+          el._priming = false;
+          if (ok) el._primed = true;
+          if (el !== this.el) {
+            el.pause();
+            el.muted = false;
+          }
+        };
+        if (p && p.then) p.then(() => done(true), () => done(false));
+        else done(true);
+      }
     }
     _buildStatic() {
       const ctx = this.ctx, sr = ctx.sampleRate, len = sr * 3;
@@ -721,25 +768,63 @@
       this.station = station;
       this.status = "connecting";
       this._emit({ station });
-      const el = new Audio();
+      const el = this.players[this._turn++ % 2];
+      const off = new AbortController();
+      el._off && el._off.abort();
+      el._off = off;
+      el._priming = false;
+      el.muted = this.muted;
       el.preload = "none";
-      el.crossOrigin = null;
+      el.removeAttribute("crossorigin");
       this.el = el;
       this._streamFade = 0;
       this._apply();
-      let started = false;
+      let started = false, tries = 0, timer;
+      const begin = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (!started) fail("timeout");
+        }, CONFIG.DEAD_STREAM_SECONDS * 1e3);
+        el.src = station.url;
+        const p = el.play();
+        if (p && p.catch) p.catch((err) => {
+          if (token !== this.token) return;
+          if (err && err.name === "NotAllowedError") {
+            clearTimeout(timer);
+            this.status = "blocked";
+            this._emit({ station });
+          } else if (err && err.name !== "AbortError") fail("play-failed");
+        });
+      };
+      const fail = (why) => {
+        if (token !== this.token) return;
+        if (!started && tries < CONFIG.STREAM_RETRIES) {
+          tries++;
+          clearTimeout(timer);
+          this._emit({ station, retrying: tries });
+          try {
+            el.pause();
+            el.removeAttribute("src");
+            el.load();
+          } catch {
+          }
+          setTimeout(() => {
+            if (token === this.token) begin();
+          }, 800);
+          return;
+        }
+        dead(why);
+      };
       const dead = (why) => {
         if (token !== this.token) return;
         clearTimeout(timer);
-        this._killEl(el);
         if (this.el === el) this.el = null;
+        this._killEl(el);
         this.status = started ? "lost" : "dead";
         this.setStatic(1);
         this._emit({ station, why });
       };
-      const timer = setTimeout(() => {
-        if (!started) dead("timeout");
-      }, CONFIG.DEAD_STREAM_SECONDS * 1e3);
+      const L = { signal: off.signal };
       el.addEventListener("playing", () => {
         if (token !== this.token) return;
         if (!started) {
@@ -752,22 +837,17 @@
           this.status = "live";
           this._emit({ station });
         }
-      });
+      }, L);
       el.addEventListener("waiting", () => {
         if (token !== this.token || !started) return;
         this.status = "buffering";
         this._emit({ station });
-      });
-      el.addEventListener("error", () => dead("error"));
-      el.addEventListener("ended", () => dead("ended"));
-      el.src = station.url;
-      const p = el.play();
-      if (p && p.catch) p.catch((err) => {
-        if (err && err.name === "NotAllowedError") {
-          this.status = "blocked";
-          this._emit({ station });
-        } else dead("play-failed");
-      });
+      }, L);
+      el.addEventListener("error", () => {
+        if (el.getAttribute("src")) fail("error");
+      }, L);
+      el.addEventListener("ended", () => dead("ended"), L);
+      begin();
       return token;
     }
     _crossfadeIn(token, liveStatic) {
@@ -785,6 +865,8 @@
       step();
     }
     _killEl(el) {
+      if (el === this.el) return;
+      el._off && el._off.abort();
       try {
         el.pause();
         el.removeAttribute("src");
@@ -797,9 +879,10 @@
       this.token++;
       cancelAnimationFrame(this._fade);
       if (this.el) {
-        const el = this.el, v0 = el.volume, t0 = performance.now();
+        const el = this.el, v0 = el.volume, t0 = performance.now(), off = el._off;
         this.el = null;
         const fade = () => {
+          if (el._off !== off) return;
           const k = Math.min(1, (performance.now() - t0) / 250);
           try {
             el.volume = v0 * (1 - k);
@@ -1671,8 +1754,12 @@
         const r = this.knob.getBoundingClientRect();
         return [r.left + r.width / 2, r.top + r.height / 2];
       };
-      this.knob.addEventListener("pointerdown", (e) => {
+      const unblock = () => {
         audio.unlock();
+        if (audio.status === "blocked" && this.tuned) this._open(this.tuned);
+      };
+      this.knob.addEventListener("pointerdown", (e) => {
+        unblock();
         this.knob.setPointerCapture(e.pointerId);
         const [cx, cy] = center();
         drag = { a: Math.atan2(e.clientY - cy, e.clientX - cx) };
@@ -1707,7 +1794,7 @@
         return F_MIN + (e.clientX - r.left) / r.width * (F_MAX - F_MIN);
       };
       this.scale.addEventListener("pointerdown", (e) => {
-        audio.unlock();
+        unblock();
         sdrag = true;
         this.scale.setPointerCapture(e.pointerId);
         this.setFreq(toF(e));
@@ -1826,6 +1913,25 @@
       audio.tune(st, { liveStatic: 0 });
       this.o.onTuned && this.o.onTuned(st);
     }
+    /** A station that never started is off the air: let another one from the country take its frequency. */
+    async _swapIn(old) {
+      const idx = this.o.stations.indexOf(old);
+      const rep = await this.o.onDead(old, idx);
+      if (!rep || this.o.stations[idx] !== old || !this.markers) return;
+      this.o.stations[idx] = rep;
+      if (this.o.found[old.uuid]) this.o.found[rep.uuid] = true;
+      delete this.o.dead[old.uuid];
+      this._swapped = rep;
+      this.o.onChange && this.o.onChange();
+      if (this.target === old) {
+        this.target = rep;
+        this.tuned = null;
+        this._render();
+        setTimeout(() => {
+          if (this.target === rep && !this.tuned) this._open(rep);
+        }, 1400);
+      } else this._render();
+    }
     _retry() {
       const st = this.target;
       if (!st) return;
@@ -1839,9 +1945,11 @@
         this._render();
         return;
       }
+      this._retrying = ev.retrying ? this.tuned : null;
       if (ev.status === "dead" || ev.status === "lost") {
         this.o.dead[this.tuned.uuid] = true;
         this.o.onChange && this.o.onChange();
+        if (ev.status === "dead" && this.o.onDead) this._swapIn(this.tuned);
       }
       if (ev.status === "live") this._lastMedia = audio.mediaTime();
       this._apply();
@@ -1906,10 +2014,10 @@
         note = "Nothing reaches us on this frequency right now. No harm done.";
       } else if (status === "connecting") {
         this.dispName.textContent = name;
-        this.dispMeta.textContent = "Tuning in\u2026";
+        this.dispMeta.textContent = this._retrying === st ? "Faint signal\u2026 trying again" : "Tuning in\u2026";
       } else if (status === "blocked") {
         this.dispName.textContent = name;
-        this.dispMeta.textContent = "Click the knob to let the browser play audio";
+        this.dispMeta.textContent = "Tap the knob to let your browser play it";
       } else {
         this.dispName.textContent = name;
         this.dispMeta.textContent = meta + (status === "buffering" ? " \xB7 buffering\u2026" : "");
@@ -1921,6 +2029,7 @@
         this.dispTags._h = tagHtml;
       }
       if (st && this._justFound === st && (status === "live" || status === "connecting")) note = note || "\u2726 New signal found!";
+      if (st && this._swapped === st && (status === "live" || status === "connecting" || status === "static")) note = "\u{1F4E1} The last station went off the air. Another drifted onto this frequency\u2026";
       this.dispNote.textContent = note;
       const nFound = o.stations.filter((s2) => o.found[s2.uuid]).length;
       this.foundLabel.textContent = `${nFound}/${o.stations.length} found`;
@@ -2968,6 +3077,17 @@
       onFav: (st) => app.fav.toggle("stations", stationFav(st)),
       onSong: (st) => songMoment(st),
       onTuned: () => {
+      },
+      onDead: async (st, idx) => {
+        markOffAir(st.uuid);
+        cur.swaps = cur.swaps || {};
+        if ((cur.swaps[idx] || 0) >= CONFIG.SPARE_STATIONS_PER_SLOT) return null;
+        const list = await getStations(cur.cc).catch(() => null);
+        if (!list || S.trip?.current !== cur) return null;
+        const [rep] = pickStations(list, 1, collectedSet(), new Set(cur.stations.map((s2) => s2.uuid)));
+        if (!rep) return null;
+        cur.swaps[idx] = (cur.swaps[idx] || 0) + 1;
+        return rep;
       },
       onChange: () => save()
     });

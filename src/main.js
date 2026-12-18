@@ -477,6 +477,17 @@ function buildTuner() {
     onFav: st => app.fav.toggle('stations', stationFav(st)),
     onSong: st => songMoment(st),
     onTuned: () => {},
+    onDead: async (st, idx) => {
+      api.markOffAir(st.uuid);
+      cur.swaps = cur.swaps || {};
+      if ((cur.swaps[idx] || 0) >= CONFIG.SPARE_STATIONS_PER_SLOT) return null;
+      const list = await api.getStations(cur.cc).catch(() => null);
+      if (!list || S.trip?.current !== cur) return null;
+      const [rep] = api.pickStations(list, 1, collectedSet(), new Set(cur.stations.map(s => s.uuid)));
+      if (!rep) return null;
+      cur.swaps[idx] = (cur.swaps[idx] || 0) + 1;
+      return rep;
+    },
     onChange: () => store.save(),
   });
   // persist lock progress now and then

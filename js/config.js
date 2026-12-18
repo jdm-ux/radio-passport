@@ -9,7 +9,10 @@ const CONFIG = {
 
   // Tuner
   LOCK_SECONDS: 30,           // seconds of live audio needed before you can stamp
-  DEAD_STREAM_SECONDS: 6,     // a stream that hasn't started by then becomes a "dead signal"
+  DEAD_STREAM_SECONDS: 10,     // a stream that hasn't started by then becomes a "dead signal"
+  STREAM_RETRIES: 1,          // extra tries for a stream that fails to start, before it counts as dead
+  SPARE_STATIONS_PER_SLOT: 2, // when a station is off the air, swap in up to this many others on the same frequency
+  OFF_AIR_MEMORY_DAYS: 3,     // dead stations are skipped when drawing dials for this long
   TUNE_SETTLE_MS: 380,        // how long the needle must rest on a station before the stream is opened
   // Difficulty: stations are hidden until you find them, and rarer ones have narrower signals.
   CAPTURE_BY_RARITY: { common: 0.3, uncommon: 0.22, rare: 0.16, legendary: 0.12 }, // MHz either side where you hear it

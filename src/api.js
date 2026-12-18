@@ -134,6 +134,8 @@ function normStation(s) {
     bitrate: s.bitrate || 0,
     https: /^https:/i.test(s.url_resolved || ''),
     rarity: rarityOf(s.votes, s.clickcount),
+    // someone really listened in the past week: a good sign it plays for real listeners too
+    recent: !!s.clicktimestamp_iso8601 && (Date.now() - Date.parse(s.clicktimestamp_iso8601)) < 7 * 864e5,
   };
 }
 
@@ -144,13 +146,13 @@ function validStation(s) {
   if (!u || !/^https?:\/\//i.test(u)) return false;
   if (PLAYLIST_EXT.test(u)) return false;
   // On an https page, http streams are blocked as mixed content.
-  if (location.protocol === 'https:' && !/^https:/i.test(u)) return false;
+  if (location.protocol === 'https:' && (!/^https:/i.test(u) || s.ssl_error === 1)) return false;
   return codecPlayable(s.codec);
 }
 
 /** All playable stations for a country (cached). Returns [] if nothing works. */
 export function getStations(cc) {
-  const key = 'st:' + cc;
+  const key = 'st2:' + cc;
   const hit = cacheGet(key);
   if (hit) return Promise.resolve(hit);
   return once(key, async () => {
@@ -188,10 +190,32 @@ function rememberCountryList(cc) {
 }
 
 /** Pick n stations at random, preferring https streams and stations not yet collected. */
-export function pickStations(list, n, collected = new Set()) {
-  const shuffled = [...list].sort(() => Math.random() - 0.5);
-  const score = s => (s.https ? 0 : 2) + (collected.has(s.uuid) ? 4 : 0) + Math.random() * 1.5;
-  return shuffled.sort((a, b) => score(a) - score(b)).slice(0, n);
+export function pickStations(list, n, collected = new Set(), exclude = new Set()) {
+  const off = offAirSet();
+  // skip stations that recently failed for this player, unless that leaves too few
+  let pool = list.filter(s => !exclude.has(s.uuid) && !off.has(s.uuid));
+  if (pool.length < n) pool = list.filter(s => !exclude.has(s.uuid));
+  const score = s => (s.https ? 0 : 2) + (collected.has(s.uuid) ? 4 : 0) + (s.recent ? 0 : 1.2) + Math.random() * 1.5;
+  return [...pool].sort(() => Math.random() - 0.5).sort((a, b) => score(a) - score(b)).slice(0, n);
+}
+
+// ── stations that were off the air for this player ──────────
+const OFF_KEY = 'rp.offair';
+function offAirMap() {
+  try {
+    const m = JSON.parse(localStorage.getItem(OFF_KEY) || '{}'), keep = CONFIG.OFF_AIR_MEMORY_DAYS * 864e5, now = Date.now();
+    for (const k in m) if (now - m[k] > keep) delete m[k];
+    return m;
+  } catch { return {}; }
+}
+const offAirSet = () => new Set(Object.keys(offAirMap()));
+export function markOffAir(uuid) {
+  const m = offAirMap(); m[uuid] = Date.now();
+  try { localStorage.setItem(OFF_KEY, JSON.stringify(m)); } catch { /* storage full: not important */ }
+}
+export function clearOffAir(uuid) {
+  const m = offAirMap(); delete m[uuid];
+  try { localStorage.setItem(OFF_KEY, JSON.stringify(m)); } catch { /* ignore */ }
 }
 
 /** Tell Radio Browser we played a station (counts a "click"). Fire and forget. */
