@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Radio Passport</title>
+  <meta name="description" content="A cozy collection game: travel the world by tuning into real live radio.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📻</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,800;1,600&family=Special+Elite&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+    <div class="boot" style="text-align:center">📻 Warming up the valves…</div>
+  </div>
+  <noscript>Radio Passport needs JavaScript.</noscript>
+  <script>
+    // If something goes wrong while starting, say so instead of hanging on the loading text.
+    window.addEventListener('error', function (e) {
+      var b = document.querySelector('.boot');
+      if (b) b.innerHTML = '📻 The radio didn\'t start.<br><small>' + String(e.message || 'Unknown error').replace(/</g, '&lt;') + '<br>Try reloading the page.</small>';
+    });
+  </script>
+  <script src="js/config.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>

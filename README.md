@@ -1,1 +1,155 @@
-# radio-passport
+# 📻 Radio Passport
+
+A cozy collection game: travel the world by tuning into **real live radio**, listen to whatever is
+broadcasting right now, and collect stamps and postcards in a passport album. No timers, no fail
+states. Everything you collect is saved.
+
+## Run it
+
+1. Unzip the folder.
+2. Double-click **`index.html`**. It opens in your browser.
+3. Click anything once so the browser allows sound, and you're travelling.
+
+That's all: nothing to install. You need an internet connection for the live radio.
+Progress is saved in the browser you open it with, so stick to one browser (or export/import, below).
+
+<details><summary>Optional: run it from a local server instead</summary>
+
+```bash
+python3 -m http.server 8000
+```
+
+Then open <http://localhost:8000>. Don't host it on an `https://` site: browsers block the many
+stations that still stream over `http://` on https pages (the game automatically skips those).
+A local server uses a separate save from double-clicking `index.html`.
+</details>
+
+## How to play
+
+1. **Start a trip.** You get 5 travel tickets (more with upgrades).
+2. **Fly.** Click an unlocked country on the map. A flight costs 1 ticket. If the radio directory is
+   down or a country has no playable streams, you keep your ticket.
+3. **Search the band.** Stations are hidden. Turn the knob slowly (drag, scroll, or ← / →, Shift for
+   bigger steps). As you get close, the static thins, a whistle rises and the signal needle twitches
+   ("A faint carrier wave… warmer"). Land on a station and the static crossfades into the live stream.
+   Rarer stations have narrower signals, so they're harder to catch. Found stations get a mark on the
+   dial, and ◀◀ ▶▶ (`[` / `]`) hop between the ones you've found.
+4. **Lock the signal.** Fine-tune until the needle swings right. The lock meter only fills when you're
+   tuned in precisely ("Weak signal · fine-tune to lock" means you're close), over ~30 s of real audio.
+5. **Stamp it.** You get a postcard with the station, city, a Wikipedia blurb, a public-domain artwork
+   and a snapshot of the moment ("Heard 2:14 a.m. local · fog · 4 °C"). Click **ⓘ About this artwork**
+   for the artist, date, medium, dimensions, museum notes, and why that piece was chosen.
+6. **Dead signals.** A stream that hasn't started within 6 s becomes a *dead signal*. Static plays,
+   the dial marks it ×, and you lose nothing (there's a "try again" link).
+7. **Head home** when you're done. You get a trip summary: stamps, miles, set progress.
+
+**Progression:** miles (scaled by rarity, plus bonuses for a new country, language, genre,
+featured country or holiday) → **Duty Free**: extra tickets, wider dial, Band Scanner (faint marks
+where unfound stations sit, with genre tags), Night Ferry (night shading and markers on the map), Lucky Postmark (+miles), new **regions**
+(Europe and East Asia are open to start), passport **covers** and stamp **inks**.
+**38 collection sets** (Night Owl, Polyglot, Balkan Circuit, Holiday Crasher, Deep Cut, weather, genre
+and region pages…) each pay out a big miles reward and a special stamp on the Honours page.
+A **featured country** changes daily (same for everyone, seeded by the date). 🎉 marks countries on a
+public holiday today.
+
+**Explorer Mode** (⚙ Settings, off by default) adds *Mystery flights*: you land somewhere unknown, the
+station names are hidden, and you guess the country on the map. A right guess earns 90 / 60 / 30 bonus
+miles on the 1st / 2nd / 3rd try. After three misses the country is revealed and you can still stamp.
+
+**Keys:** `M` mute · `←` `→` tune · `[` `]` seek · `Esc` close · `←` `→` flip album pages.
+
+## Back up your passport
+
+Progress saves automatically in this browser's `localStorage`.
+Open **⚙ Settings → 💾 Export passport** to download `radio-passport-YYYY-MM-DD.json`, and use
+**📥 Import passport** to load it again (in any browser or on any computer). Export now and then.
+Clearing browser data erases the localStorage copy.
+
+## Tuning knobs
+
+All in **`js/config.js`**. Edit it and reload the page; no rebuild needed:
+
+| Knob | Default | What it does |
+|---|---|---|
+| `BASE_TICKETS` | 5 | tickets per trip before upgrades |
+| `BASE_STATIONS_PER_DIAL` | 6 | stations on each dial before upgrades |
+| `LOCK_SECONDS` | 30 | seconds of live audio before you can stamp |
+| `DEAD_STREAM_SECONDS` | 6 | how long a stream may take to start before it's a dead signal |
+| `CAPTURE_BY_RARITY` | 0.3 / 0.22 / 0.16 / 0.12 | MHz either side of a station where you hear it (common → legendary). Bigger = easier |
+| `HINT_RANGE_MHZ` | 1.0 | how far away the "warmer" hints (thinner static, whistle) start |
+| `LOCK_MIN_SIGNAL` | 0.55 | how precisely you must be tuned for the lock to fill (0 = anywhere in range, 1 = dead centre) |
+| `KNOB_MHZ_PER_TURN` | 1.5 | MHz per full knob turn (lower = finer) |
+| `SHOW_UNFOUND_STATIONS` | false | `true` shows every station on the dial from the start (easy mode) |
+| `TUNE_SETTLE_MS` | 380 | how long the needle rests on a station before connecting |
+| `STATIC_LEVEL`, `CROSSFADE_MS` | 0.22, 1400 | static loudness and static→broadcast fade |
+| `MILES_BY_RARITY` | 10 / 20 / 40 / 80 | base miles for common / uncommon / rare / legendary |
+| `BONUS_*` | see file | new country (50), language (30 each), genre (10 each, max 40), featured (100), holiday (40), explorer guesses |
+| `RARITY` | 8 / 40 / 200 | rarity thresholds on `votes + clickcount` (lower = rarer) |
+| `UPGRADES[*].costs` | see file | price per upgrade level (add entries for more levels) |
+| `REGION_UNLOCK_COSTS` | 450 → 2700 | price of the 1st, 2nd, … region you unlock |
+| `COVERS`, `INKS` | see file | cosmetics and their prices |
+| `*_CACHE_*` | see file | how long API answers are cached |
+
+Set rewards live in `src/sets.js` (`reward:` on each set). Adding a set there adds it to the album too (rebuild afterwards, see below).
+
+## How it's built
+
+No frameworks. The source is plain ES modules in `src/`. They're bundled into one ordinary script,
+`js/game.js`, so the game runs from a double-click (browsers won't load modules from a file page).
+
+```
+index.html
+css/style.css     vintage paper, walnut radio, stamps, album book
+js/config.js      tuning knobs, upgrades, regions, cosmetics (edit freely; no rebuild)
+js/game.js        built from src/ (don't edit by hand)
+src/api.js        every network call, with caching, timeouts and fallbacks
+src/audio.js      Web Audio static, whistle, stamp/page sounds; <audio> element for the live stream
+src/tuner.js      dial, knob, signal needle, lock meter
+src/map.js        SVG world map: pan/zoom, locks, markers, night terminator, guess mode
+src/sets.js       the 38 collection sets, genre/language normalisation
+src/album.js      passport book, postcards, stamps
+src/store.js      save data (localStorage), export / import
+src/main.js       screens, trips, stamping, miles, shop, settings
+src/worlddata.js  generated: country outlines (Natural Earth 1:50m) + country facts (world-countries)
+```
+
+After changing anything in `src/`, rebuild with Node installed:
+
+```bash
+npx esbuild@0.24 src/main.js --bundle --format=iife --target=es2020 --outfile=js/game.js
+```
+
+**Data model:** the save holds `miles`, `postcards[]` (one per stamp: station, stream URL, place,
+moment, weather, wiki, artwork, rarity, languages, genres), `completedSets`, `upgrades`, `regions`,
+`cosmetics`, `settings`, and the current `trip` (tickets, dial stations, lock progress, dead slots).
+Sets are computed from the postcards, so they can't drift out of sync.
+
+**Game loop:** start trip → fly (ticket) → fetch real stations → random pick of N playable ones on the
+dial → tune (static ↔ stream crossfade) → lock → stamp (fetch weather / local time / wiki / art /
+holiday, compute miles, check sets) → … → head home → summary.
+
+## Data sources & how they're used
+
+| Source | Used for | Notes |
+|---|---|---|
+| [Radio Browser](https://www.radio-browser.info) | stations, click counts | `de1` first, then `nl1`/`at1`, plus any servers listed at `/json/servers`. Only `lastcheckok = 1`, no HLS or playlist URLs, codec must be one the browser can play, https preferred. Rarity comes from `votes + clickcount`. Stamping calls `/json/url/{uuid}`. |
+| [Open-Meteo](https://open-meteo.com) | weather and local time (`timezone=auto`), capital coordinates (geocoding API) | station geo if present, else the capital |
+| [Wikipedia REST](https://en.wikipedia.org/api/rest_v1/) | blurb for the station's city/state, else the country | sends an `Api-User-Agent` header as Wikimedia asks |
+| [Art Institute of Chicago](https://api.artic.edu/docs/) | public-domain artwork | tries works made in the station's city, then works whose place of origin is the country, then a keyword search. Falls back to the Met, then a drawn "Greetings from…" placeholder. The piece is picked from the results by the station ID, so it's random-looking but stable. The postcard explains which search found it |
+| [The Met](https://metmuseum.github.io/) | artwork fallback | uses `/v1.1/search`; `/v1/search` was retired on 2026‑10‑01 |
+| [Nager.Date](https://date.nager.at) | holidays today (map + Holiday Crasher) | |
+| world-countries (bundled) | country name, capital, languages, region | see below |
+| Natural Earth (bundled) | map outlines | |
+
+**About REST Countries:** while building this (Dec 2026), `restcountries.com/v3.1/...` started returning
+a "this API version has been deprecated" error, and the new v5 API needs an account and an API key.
+To keep the game key-free, country facts come from the bundled
+[world-countries](https://github.com/mledoze/countries) dataset (the open data REST Countries was built
+from), and capital coordinates come from Open-Meteo's keyless geocoder.
+
+Every API is cached (localStorage plus memory) and wrapped in timeouts. Any of them can be down and the
+game keeps working with less decoration. If Radio Browser itself is unreachable, flights simply don't
+use a ticket.
+
+To regenerate `src/worlddata.js` (run `tools/gen-world.js`) you'd need the `world-atlas`, `world-countries` and `topojson-client`
+npm packages. The game doesn't need this.

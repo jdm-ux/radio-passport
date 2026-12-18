@@ -1,0 +1,86 @@
+// Persistent game state (localStorage) + JSON export / import.
+import { CONFIG, REGIONS } from './config.js';
+
+const KEY = 'radioPassport.v1';
+const SAVE_VERSION = 1;
+
+function defaults() {
+  return {
+    version: SAVE_VERSION,
+    createdAt: new Date().toISOString(),
+    miles: 0,
+    milesLifetime: 0,
+    postcards: [],                 // every stamp ever (see makePostcard in main.js)
+    completedSets: {},             // setId -> ISO date completed
+    upgrades: { tickets: 0, dial: 0, scanner: 0, ferry: 0, charm: 0 },
+    regions: Object.keys(REGIONS).filter(r => REGIONS[r].start),
+    cosmetics: { cover: 'navy', ink: 'red', ownedCovers: ['navy'], ownedInks: ['red'] },
+    settings: { volume: 0.7, muted: false, explorer: false },
+    dailyVisits: [],               // dates (YYYY-MM-DD) on which the featured country was stamped
+    trip: null,                    // current trip (see main.js)
+    tripCount: 0,
+    lastTripSummary: null,
+  };
+}
+
+let state = load();
+
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return defaults();
+    return migrate(JSON.parse(raw));
+  } catch (e) {
+    console.warn('Could not read save, starting fresh', e);
+    return defaults();
+  }
+}
+
+function migrate(s) {
+  const d = defaults();
+  // shallow-fill any keys added in later versions
+  for (const k of Object.keys(d)) if (s[k] === undefined) s[k] = d[k];
+  for (const k of Object.keys(d.upgrades)) if (s.upgrades[k] === undefined) s.upgrades[k] = 0;
+  for (const k of Object.keys(d.settings)) if (s.settings[k] === undefined) s.settings[k] = d.settings[k];
+  for (const k of Object.keys(d.cosmetics)) if (s.cosmetics[k] === undefined) s.cosmetics[k] = d.cosmetics[k];
+  s.version = SAVE_VERSION;
+  return s;
+}
+
+export function getState() { return state; }
+
+export function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); }
+  catch (e) { console.warn('Save failed (storage full?)', e); }
+}
+
+export function exportPassport() {
+  const blob = new Blob([JSON.stringify({ app: 'radio-passport', exportedAt: new Date().toISOString(), state }, null, 2)],
+    { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `radio-passport-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+export async function importPassport(file) {
+  const text = await file.text();
+  const data = JSON.parse(text);
+  const s = data && data.app === 'radio-passport' ? data.state : data;
+  if (!s || !Array.isArray(s.postcards) || typeof s.miles !== 'number') throw new Error('This file does not look like a Radio Passport backup.');
+  state = migrate(s);
+  save();
+  return state;
+}
+
+export function resetPassport() {
+  state = defaults();
+  save();
+  return state;
+}
+
+// Derived helpers
+export const ticketsPerTrip = () => CONFIG.BASE_TICKETS + state.upgrades.tickets;
+export const stationsPerDial = () => CONFIG.BASE_STATIONS_PER_DIAL + state.upgrades.dial;
+export const hasRegion = r => state.regions.includes(r);
