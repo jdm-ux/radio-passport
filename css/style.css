@@ -82,6 +82,8 @@ select, input[type="search"], textarea { font: inherit; color: var(--text); back
   border-bottom: 1px solid var(--line); background: var(--bg); position: relative; min-height: 56px;
 }
 [data-theme="light"] .top { border-bottom: 0; padding-bottom: calc(.55rem + 6px); }
+/* installed on iPhone the clock sits on top of the page in white, so the light look gives it a navy strip */
+@media (display-mode: standalone) { [data-theme="light"] .top { background: linear-gradient(#1d2b53 0 env(safe-area-inset-top), var(--bg) 0); } }
 [data-theme="light"] .top::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: repeating-linear-gradient(-45deg, #e63b2e 0 12px, #fff 12px 20px, #1d2b53 20px 32px, #fff 32px 40px); }
 .brand-name { font-family: var(--cond); font-weight: 700; font-size: 1.35rem; letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; }
 .menu { display: flex; gap: 6px; }

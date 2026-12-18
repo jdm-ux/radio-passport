@@ -125,7 +125,7 @@ export class Tuner {
     // knob: rotational drag
     let drag = null;
     const center = () => { const r = this.knob.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
-    const unblock = () => { audio.unlock(); if (audio.status === 'blocked' && this.tuned) this._open(this.tuned); };
+    const unblock = () => { audio.unlock(); if ((audio.status === 'blocked' || audio.status === 'paused') && this.tuned) this._open(this.tuned); };
     this.knob.addEventListener('pointerdown', e => {
       unblock();
       this.knob.setPointerCapture(e.pointerId);
@@ -244,6 +244,7 @@ export class Tuner {
 
     const live = this.tuned && this.tuned === st && audio.isPlaying();
     if (this._replayActive()) return;
+    if (this.tuned && this.tuned === st && audio.status === 'paused') { audio.setStatic(0, 0); return; } // quiet while paused
     if (!this.active) {
       if (live) { audio.setStatic(0, 0); audio.setStreamLevel(1); } else audio.setStatic(0, 0);
       return;
@@ -356,7 +357,7 @@ export class Tuner {
 
     const status = st && this.tuned === st ? audio.status : (st && o.dead[st.uuid] ? 'dead' : (st ? 'connecting' : 'static'));
     this.lamp.className = 'lamp ' + status;
-    this.lampText.textContent = { live: 'Live', buffering: 'Buffering', connecting: 'Tuning', dead: 'Off air', lost: 'Lost', blocked: 'Paused', static: 'Static' }[status] || 'Static';
+    this.lampText.textContent = { live: 'Live', buffering: 'Buffering', connecting: 'Tuning', dead: 'Off air', lost: 'Lost', blocked: 'Paused', paused: 'Paused', static: 'Static' }[status] || 'Static';
     const name = st ? (o.explorer ? `Mystery station ${i + 1}` : st.name) : '';
     const meta = st ? [o.explorer ? null : st.state, o.explorer ? null : st.languages.map(cap).join(', '), st.codec && `${st.codec}${st.bitrate ? ' ' + st.bitrate + 'k' : ''}`].filter(Boolean).join(' · ') : '';
     let note = '';
@@ -371,6 +372,9 @@ export class Tuner {
     } else if (status === 'connecting') {
       this.dispName.textContent = name;
       this.dispMeta.textContent = this._retrying === st ? 'Faint signal, trying again…' : 'Tuning in…';
+    } else if (status === 'paused') {
+      this.dispName.textContent = name;
+      this.dispMeta.textContent = 'Paused · tap the band or press play to tune back in';
     } else if (status === 'blocked') {
       this.dispName.textContent = name;
       this.dispMeta.textContent = 'Tap the band or knob to let your browser play it';

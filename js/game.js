@@ -81,6 +81,28 @@
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2e3);
   }
+  async function sharePassport() {
+    const name = `radio-passport-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.json`;
+    const body = JSON.stringify({ app: "radio-passport", exportedAt: (/* @__PURE__ */ new Date()).toISOString(), state }, null, 2);
+    let file = null;
+    try {
+      file = new File([body], name, { type: "application/json" });
+    } catch {
+    }
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: "My Radio Passport" });
+        state.lastExport = (/* @__PURE__ */ new Date()).toISOString();
+        state.stampsAtExport = state.postcards.length;
+        save();
+        return "shared";
+      } catch (e) {
+        if (e && e.name === "AbortError") return "cancelled";
+      }
+    }
+    exportPassport();
+    return "downloaded";
+  }
   async function importPassport(file) {
     const text = await file.text();
     const data = JSON.parse(text);
@@ -778,7 +800,7 @@
       this.el = el;
       this._streamFade = 0;
       this._apply();
-      let started = false, tries = 0, timer;
+      let started = false, tries = 0, timer, ending = false;
       const begin = () => {
         clearTimeout(timer);
         timer = setTimeout(() => {
@@ -817,6 +839,7 @@
       const dead = (why) => {
         if (token !== this.token) return;
         clearTimeout(timer);
+        ending = true;
         if (this.el === el) this.el = null;
         this._killEl(el);
         this.status = started ? "lost" : "dead";
@@ -836,6 +859,14 @@
           this.status = "live";
           this._emit({ station });
         }
+      }, L);
+      el.addEventListener("pause", () => {
+        if (token !== this.token || !started || ending || this.status === "paused") return;
+        clearTimeout(timer);
+        cancelAnimationFrame(this._fade);
+        this.status = "paused";
+        this.setStatic(0);
+        this._emit({ station });
       }, L);
       el.addEventListener("waiting", () => {
         if (token !== this.token || !started) return;
@@ -897,6 +928,27 @@
         this.status = "static";
         this._emit({});
       }
+    }
+    /** Pause the live station (it restarts fresh on resume: you can't rewind a broadcast). */
+    pause() {
+      if (!this.station || !this.isPlaying()) return;
+      const st = this.station;
+      cancelAnimationFrame(this._fade);
+      try {
+        this.el && this.el.pause();
+      } catch {
+      }
+      if (this.status !== "paused") {
+        this.status = "paused";
+        this.setStatic(0);
+        this._emit({ station: st });
+      }
+    }
+    resume() {
+      if (this.status !== "paused" || !this.station) return false;
+      this.unlock();
+      this.tune(this.station);
+      return true;
     }
     /** Silence everything. */
     stopAll() {
@@ -1003,7 +1055,7 @@
     map: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/>',
     passport: '<rect x="5" y="3" width="14" height="18"/><circle cx="12" cy="10" r="3"/><path d="M9 16h6"/>',
     shop: '<path d="M5 8h14l-1 13H6z"/><path d="M9 8a3 3 0 0 1 6 0"/>',
-    gear: '<path d="M10.3 3h3.4l.5 2.6 1.8.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.8 2.6.5v3.4l-2.6.5-.8 1.8 1.5 2.2-2.4 2.4-2.2-1.5-1.8.8-.5 2.6h-3.4l-.5-2.6-1.8-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.8L2 13.7v-3.4l2.6-.5.8-1.8-1.5-2.2 2.4-2.4 2.2 1.5 1.8-.8z"/><circle cx="12" cy="12" r="3"/>',
+    gear: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><rect x="14" y="4" width="4" height="4"/><rect x="8" y="10" width="4" height="4"/><rect x="16" y="16" width="4" height="4"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M5 19l1.4-1.4M17.6 6.4L19 5"/>',
     moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
     search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
@@ -1855,7 +1907,7 @@
       };
       const unblock = () => {
         audio.unlock();
-        if (audio.status === "blocked" && this.tuned) this._open(this.tuned);
+        if ((audio.status === "blocked" || audio.status === "paused") && this.tuned) this._open(this.tuned);
       };
       this.knob.addEventListener("pointerdown", (e) => {
         unblock();
@@ -2008,6 +2060,10 @@
       }
       const live = this.tuned && this.tuned === st && audio.isPlaying();
       if (this._replayActive()) return;
+      if (this.tuned && this.tuned === st && audio.status === "paused") {
+        audio.setStatic(0, 0);
+        return;
+      }
       if (!this.active) {
         if (live) {
           audio.setStatic(0, 0);
@@ -2123,7 +2179,7 @@
       });
       const status = st && this.tuned === st ? audio.status : st && o.dead[st.uuid] ? "dead" : st ? "connecting" : "static";
       this.lamp.className = "lamp " + status;
-      this.lampText.textContent = { live: "Live", buffering: "Buffering", connecting: "Tuning", dead: "Off air", lost: "Lost", blocked: "Paused", static: "Static" }[status] || "Static";
+      this.lampText.textContent = { live: "Live", buffering: "Buffering", connecting: "Tuning", dead: "Off air", lost: "Lost", blocked: "Paused", paused: "Paused", static: "Static" }[status] || "Static";
       const name = st ? o.explorer ? `Mystery station ${i + 1}` : st.name : "";
       const meta = st ? [o.explorer ? null : st.state, o.explorer ? null : st.languages.map(cap).join(", "), st.codec && `${st.codec}${st.bitrate ? " " + st.bitrate + "k" : ""}`].filter(Boolean).join(" \xB7 ") : "";
       let note = "";
@@ -2138,6 +2194,9 @@
       } else if (status === "connecting") {
         this.dispName.textContent = name;
         this.dispMeta.textContent = this._retrying === st ? "Faint signal, trying again\u2026" : "Tuning in\u2026";
+      } else if (status === "paused") {
+        this.dispName.textContent = name;
+        this.dispMeta.textContent = "Paused \xB7 tap the band or press play to tune back in";
       } else if (status === "blocked") {
         this.dispName.textContent = name;
         this.dispMeta.textContent = "Tap the band or knob to let your browser play it";
@@ -2617,6 +2676,7 @@
   var S = getState();
   var app = { map: null, tuner: null, holidaysToday: {}, replaying: null, tab: "radio" };
   window.radioPassport = app;
+  app.audio = audio;
   var regionCost = () => REGION_UNLOCK_COSTS[Math.min(REGION_UNLOCK_COSTS.length - 1, S.regions.length - 2)] || 3e3;
   var collectedSet = () => new Set(S.postcards.map((p) => p.uuid));
   function visitedCounts() {
@@ -2645,7 +2705,7 @@
     const t = themeNow();
     document.documentElement.dataset.theme = t;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = t === "dark" ? "#15120d" : "#1d2b53";
+    if (meta) meta.content = t === "dark" ? "#15120d" : "#f3f1eb";
     if (app.themeBtn) {
       app.themeBtn.innerHTML = "";
       app.themeBtn.append(icon(t === "dark" ? "sun" : "moon"));
@@ -2805,7 +2865,8 @@
       lamp.className = "lamp " + ev.status;
       flagBox.innerHTML = "";
       if (st && !hideName) flagBox.append(flag(st.cc, 28));
-      const label = { connecting: "tuning in\u2026", live: "on air", buffering: "buffering\u2026", dead: "dead signal", lost: "signal lost", blocked: "click to allow audio", idle: "", static: "static" }[ev.status] || "";
+      const label = { connecting: "tuning in\u2026", live: "on air", buffering: "buffering\u2026", dead: "dead signal", lost: "signal lost", blocked: "click to allow audio", paused: "paused", idle: "", static: "static" }[ev.status] || "";
+      lockScreen(st, hideName, ev.status);
       if (st) {
         name.textContent = hideName ? "Mystery station" : st.name;
         sub.textContent = [hideName ? null : st.state || (byCC[st.cc] || {}).name, label].filter(Boolean).join(" \xB7 ");
@@ -2833,6 +2894,43 @@
       h("p", "Places from ", a("https://www.wikipedia.org", "Wikipedia"), ". Art from the ", a("https://www.artic.edu", "Art Institute of Chicago"), " and ", a("https://www.metmuseum.org", "The Met"), ". Weather and geocoding by ", a("https://open-meteo.com", "Open-Meteo"), ". Holidays by ", a("https://date.nager.at", "Nager.Date"), "."),
       h("p", "Country facts from ", a("https://github.com/mledoze/countries", "world-countries"), " (the open dataset behind REST Countries). Map: Natural Earth.")
     ], { cls: "small" });
+  }
+  var MS = "mediaSession" in navigator ? navigator.mediaSession : null;
+  var lockKey = "";
+  function lockScreen(st, hidden, status) {
+    if (!MS) return;
+    const playing = status === "live" || status === "buffering" || status === "connecting";
+    try {
+      MS.playbackState = playing ? "playing" : status === "paused" ? "paused" : "none";
+    } catch {
+    }
+    const c = st && byCC[st.cc];
+    const title = !st ? "Radio Passport" : hidden ? "Mystery station" : st.name;
+    const artist = !st ? "" : hidden ? "Somewhere in the world" : [st.state, c && c.name].filter(Boolean).join(", ");
+    const key = title + "|" + artist;
+    if (key === lockKey || typeof MediaMetadata === "undefined") return;
+    lockKey = key;
+    const art = new URL("icons/icon-512.png", location.href).href;
+    MS.metadata = new MediaMetadata({ title, artist, album: "Radio Passport", artwork: [{ src: art, sizes: "512x512", type: "image/png" }] });
+  }
+  if (MS) {
+    const set = (a, fn) => {
+      try {
+        MS.setActionHandler(a, fn);
+      } catch {
+      }
+    };
+    set("play", () => {
+      if (!audio.resume() && app.tuner) app.tuner.resume();
+    });
+    set("pause", () => audio.pause());
+    set("stop", () => audio.pause());
+    set("nexttrack", () => {
+      if (app.tuner && !app.replaying) app.tuner.seek(1);
+    });
+    set("previoustrack", () => {
+      if (app.tuner && !app.replaying) app.tuner.seek(-1);
+    });
   }
   function replayPostcard(p) {
     audio.unlock();
@@ -3768,12 +3866,17 @@
           how === "installed" ? null : h("span.dim.small", "Its own icon, full screen, opens even without a connection.")
         );
       })(),
-      h("h3", "Backup"),
+      h("h3", "Backup & other devices"),
       h("p.dim", "Your passport saves itself automatically after every change, in this browser's own storage for this site (localStorage, not cookies). It stays put between visits and restarts. You do not need to export after every session."),
       h("p.dim", "It can be lost if you clear this site's data or browsing history, use a private/incognito window, or switch browser or device. Each copy of the game (the website, or index.html on your computer) also keeps its own separate save. An exported file is your safety net, and how you move a passport between them."),
+      h("p.dim.small", "To carry on somewhere else: tap Send to another device and pick AirDrop, Messages or Mail (or save the file), then on the other device open Settings \u2192 Import passport and choose that file. Importing replaces the passport there, so send from whichever device has your latest progress."),
       h("p.small", storageLine()),
       h(
         "div.row",
+        h("button.btn.primary", { on: { click: async () => {
+          const r = await sharePassport();
+          if (r !== "cancelled") toast(r === "shared" ? "Passport sent. Open it on the other device with Import passport." : "Passport saved as a file.");
+        } } }, "Send to another device"),
         h("button.btn", { on: { click: () => {
           exportPassport();
           toast("Passport exported.");

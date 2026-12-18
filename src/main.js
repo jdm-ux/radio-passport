@@ -13,6 +13,7 @@ import { COUNTRIES } from './worlddata.js';
 let S = store.getState();
 const app = { map: null, tuner: null, holidaysToday: {}, replaying: null, tab: 'radio' };
 window.radioPassport = app; // handy for debugging in the console
+app.audio = audio;
 
 // ── helpers ──────────────────────────────────────────────────
 const regionCost = () => REGION_UNLOCK_COSTS[Math.min(REGION_UNLOCK_COSTS.length - 1, S.regions.length - 2)] || 3000;
@@ -37,7 +38,7 @@ function applyTheme() {
   const t = themeNow();
   document.documentElement.dataset.theme = t;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = t === 'dark' ? '#15120d' : '#1d2b53';
+  if (meta) meta.content = t === 'dark' ? '#15120d' : '#f3f1eb'; // same as the header, so the top edge is one clean colour
   if (app.themeBtn) { app.themeBtn.innerHTML = ''; app.themeBtn.append(icon(t === 'dark' ? 'sun' : 'moon')); app.themeBtn.title = t === 'dark' ? 'Light mode' : 'Dark mode'; }
 }
 darkMQ.addEventListener && darkMQ.addEventListener('change', applyTheme);
@@ -156,7 +157,8 @@ function buildNowBar() {
     lamp.className = 'lamp ' + ev.status;
     flagBox.innerHTML = '';
     if (st && !hideName) flagBox.append(flag(st.cc, 28));
-    const label = { connecting: 'tuning in…', live: 'on air', buffering: 'buffering…', dead: 'dead signal', lost: 'signal lost', blocked: 'click to allow audio', idle: '', static: 'static' }[ev.status] || '';
+    const label = { connecting: 'tuning in…', live: 'on air', buffering: 'buffering…', dead: 'dead signal', lost: 'signal lost', blocked: 'click to allow audio', paused: 'paused', idle: '', static: 'static' }[ev.status] || '';
+    lockScreen(st, hideName, ev.status);
     if (st) {
       name.textContent = hideName ? 'Mystery station' : st.name;
       sub.textContent = [hideName ? null : (st.state || (byCC[st.cc] || {}).name), label].filter(Boolean).join(' · ');
@@ -177,6 +179,33 @@ function openCredits() {
     h('p', 'Live radio from ', a('https://www.radio-browser.info', 'Radio Browser'), ', a community-run directory. Every station is a real live stream.'),
     h('p', 'Places from ', a('https://www.wikipedia.org', 'Wikipedia'), '. Art from the ', a('https://www.artic.edu', 'Art Institute of Chicago'), ' and ', a('https://www.metmuseum.org', 'The Met'), '. Weather and geocoding by ', a('https://open-meteo.com', 'Open-Meteo'), '. Holidays by ', a('https://date.nager.at', 'Nager.Date'), '.'),
     h('p', 'Country facts from ', a('https://github.com/mledoze/countries', 'world-countries'), ' (the open dataset behind REST Countries). Map: Natural Earth.')], { cls: 'small' });
+}
+
+// ── lock screen & headphone controls ─────────────────────────
+// What's playing shows on the lock screen / Control Center, with play-pause and skip (to the
+// previous / next station you've found on this dial).
+const MS = 'mediaSession' in navigator ? navigator.mediaSession : null;
+let lockKey = '';
+function lockScreen(st, hidden, status) {
+  if (!MS) return;
+  const playing = status === 'live' || status === 'buffering' || status === 'connecting';
+  try { MS.playbackState = playing ? 'playing' : status === 'paused' ? 'paused' : 'none'; } catch { /* ignore */ }
+  const c = st && byCC[st.cc];
+  const title = !st ? 'Radio Passport' : hidden ? 'Mystery station' : st.name;
+  const artist = !st ? '' : hidden ? 'Somewhere in the world' : [st.state, c && c.name].filter(Boolean).join(', ');
+  const key = title + '|' + artist;
+  if (key === lockKey || typeof MediaMetadata === 'undefined') return;
+  lockKey = key;
+  const art = new URL('icons/icon-512.png', location.href).href;
+  MS.metadata = new MediaMetadata({ title, artist, album: 'Radio Passport', artwork: [{ src: art, sizes: '512x512', type: 'image/png' }] });
+}
+if (MS) {
+  const set = (a, fn) => { try { MS.setActionHandler(a, fn); } catch { /* not supported here */ } };
+  set('play', () => { if (!audio.resume() && app.tuner) app.tuner.resume(); });
+  set('pause', () => audio.pause());
+  set('stop', () => audio.pause());
+  set('nexttrack', () => { if (app.tuner && !app.replaying) app.tuner.seek(1); });
+  set('previoustrack', () => { if (app.tuner && !app.replaying) app.tuner.seek(-1); });
 }
 
 /** Replay a stamped station from the album. */
@@ -880,11 +909,13 @@ function openSettings() {
       how === 'installed' ? h('span.dim', 'You\'re using the installed app. ✓')
         : h('button.btn', { on: { click: () => { if (installMode() !== 'prompt') m.close(); installApp(); } } }, 'Install Radio Passport'),
       how === 'installed' ? null : h('span.dim.small', 'Its own icon, full screen, opens even without a connection.')); })(),
-    h('h3', 'Backup'),
+    h('h3', 'Backup & other devices'),
     h('p.dim', 'Your passport saves itself automatically after every change, in this browser\'s own storage for this site (localStorage, not cookies). It stays put between visits and restarts. You do not need to export after every session.'),
     h('p.dim', 'It can be lost if you clear this site\'s data or browsing history, use a private/incognito window, or switch browser or device. Each copy of the game (the website, or index.html on your computer) also keeps its own separate save. An exported file is your safety net, and how you move a passport between them.'),
+    h('p.dim.small', 'To carry on somewhere else: tap Send to another device and pick AirDrop, Messages or Mail (or save the file), then on the other device open Settings → Import passport and choose that file. Importing replaces the passport there, so send from whichever device has your latest progress.'),
     h('p.small', storageLine()),
     h('div.row',
+      h('button.btn.primary', { on: { click: async () => { const r = await store.sharePassport(); if (r !== 'cancelled') toast(r === 'shared' ? 'Passport sent. Open it on the other device with Import passport.' : 'Passport saved as a file.'); } } }, 'Send to another device'),
       h('button.btn', { on: { click: () => { store.exportPassport(); toast('Passport exported.'); } } }, 'Export passport'),
       h('button.btn.ghost', { on: { click: () => file.click() } }, 'Import passport'), file),
     h('h3', 'Housekeeping'),

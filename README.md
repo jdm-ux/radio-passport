@@ -109,6 +109,10 @@ Radio tab the band stands upright on the left: drag it up and down to tune (fing
 needle finely), and **Stamp** sits right above your thumb. Swipe left or right to turn passport pages,
 and use your phone's volume buttons.
 
+**Lock screen:** the station you're listening to shows on the lock screen and in Control Center, with
+play/pause and skip (skip hops between stations you've found on this dial). Live radio can't rewind,
+so play tunes back in to the broadcast as it is now.
+
 **Keys:** `M` mute · `←` `→` tune · `[` `]` seek · `Esc` close · `←` `→` flip album pages.
 
 ## Back up your passport
@@ -124,8 +128,13 @@ cases where the browser copy is lost or out of reach:
 - you switch copies: the GitHub Pages site and the downloaded `index.html` are different sites to
   the browser, so each keeps its own save.
 
-**⚙ Settings → 💾 Export passport** downloads `radio-passport-YYYY-MM-DD.json`, and
-**📥 Import passport** loads it again (in any browser or on any computer). Settings shows when you last
+**Settings → Export passport** downloads `radio-passport-YYYY-MM-DD.json`, and
+**Import passport** loads it again (in any browser or on any computer).
+
+**Moving to another device:** Settings → **Send to another device** opens your phone's or computer's
+share sheet, so the passport file can go by AirDrop, Messages or Mail. On the other device, open
+Settings → **Import passport** and pick the file. Importing replaces the passport there, so send from
+whichever device has your latest progress. Settings shows when you last
 exported. After 5+ new stamps and 14 days without a backup, the game gives you a gentle reminder.
 
 ## Tuning knobs

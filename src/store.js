@@ -72,6 +72,24 @@ export function exportPassport() {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+/** Hand the passport file to the phone's share sheet (AirDrop, Messages, Mail, Files…), so it can go
+ *  straight to another device. Falls back to a normal download where sharing files isn't supported. */
+export async function sharePassport() {
+  const name = `radio-passport-${new Date().toISOString().slice(0, 10)}.json`;
+  const body = JSON.stringify({ app: 'radio-passport', exportedAt: new Date().toISOString(), state }, null, 2);
+  let file = null;
+  try { file = new File([body], name, { type: 'application/json' }); } catch { /* old browser */ }
+  if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: 'My Radio Passport' });
+      state.lastExport = new Date().toISOString(); state.stampsAtExport = state.postcards.length; save();
+      return 'shared';
+    } catch (e) { if (e && e.name === 'AbortError') return 'cancelled'; }
+  }
+  exportPassport();
+  return 'downloaded';
+}
+
 export async function importPassport(file) {
   const text = await file.text();
   const data = JSON.parse(text);

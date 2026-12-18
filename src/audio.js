@@ -125,7 +125,7 @@ class AudioEngine {
     this.el = el;
     this._streamFade = 0;
     this._apply();
-    let started = false, tries = 0, timer;
+    let started = false, tries = 0, timer, ending = false;
     const begin = () => {
       clearTimeout(timer);
       timer = setTimeout(() => { if (!started) fail('timeout'); }, CONFIG.DEAD_STREAM_SECONDS * 1000);
@@ -151,7 +151,7 @@ class AudioEngine {
     };
     const dead = (why) => {
       if (token !== this.token) return;
-      clearTimeout(timer);
+      clearTimeout(timer); ending = true;
       if (this.el === el) this.el = null;
       this._killEl(el);
       this.status = started ? 'lost' : 'dead';
@@ -167,6 +167,13 @@ class AudioEngine {
         this._crossfadeIn(token, liveStatic);
         this._emit({ station });
       } else if (this.status === 'buffering') { this.status = 'live'; this._emit({ station }); }
+    }, L);
+    // paused from outside the game: the lock screen, headphones, a phone call. Live radio can't
+    // pick up where it left off, so it waits as "paused" and reopens fresh on play.
+    el.addEventListener('pause', () => {
+      if (token !== this.token || !started || ending || this.status === 'paused') return;
+      clearTimeout(timer); cancelAnimationFrame(this._fade);
+      this.status = 'paused'; this.setStatic(0); this._emit({ station });
     }, L);
     el.addEventListener('waiting', () => {
       if (token !== this.token || !started) return;
@@ -216,6 +223,21 @@ class AudioEngine {
     }
     this.station = null;
     if (this.status !== 'idle') { this.status = 'static'; this._emit({}); }
+  }
+
+  /** Pause the live station (it restarts fresh on resume: you can't rewind a broadcast). */
+  pause() {
+    if (!this.station || !this.isPlaying()) return;
+    const st = this.station;
+    cancelAnimationFrame(this._fade);
+    try { this.el && this.el.pause(); } catch { /* ignore */ }
+    if (this.status !== 'paused') { this.status = 'paused'; this.setStatic(0); this._emit({ station: st }); }
+  }
+  resume() {
+    if (this.status !== 'paused' || !this.station) return false;
+    this.unlock();
+    this.tune(this.station);
+    return true;
   }
 
   /** Silence everything. */

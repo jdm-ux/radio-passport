@@ -23,6 +23,7 @@
       try { t = (JSON.parse(localStorage.getItem('radioPassport.v1')) || {}).settings.theme || 'auto'; } catch (e) {}
       if (t !== 'dark' && t !== 'light') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
       document.documentElement.dataset.theme = t;
+      document.querySelector('meta[name="theme-color"]').content = t === 'dark' ? '#15120d' : '#f3f1eb';
     })();
   </script>
   <link rel="stylesheet" href="css/style.css">
