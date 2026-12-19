@@ -6,6 +6,7 @@
   // src/store.js
   var KEY = "radioPassport.v1";
   var SAVE_VERSION = 1;
+  var FREQUENT_FLYER_COSTS = [300, 650, 1100, 1700, 2600];
   function defaults() {
     return {
       version: SAVE_VERSION,
@@ -16,7 +17,7 @@
       // every stamp ever (see makePostcard in main.js)
       completedSets: {},
       // setId -> ISO date completed
-      upgrades: { tickets: 0, dial: 0, scanner: 0, ferry: 0, charm: 0 },
+      upgrades: { dial: 0, scanner: 0, ferry: 0, charm: 0 },
       regions: Object.keys(REGIONS).filter((r) => REGIONS[r].start),
       cosmetics: { cover: "navy", ink: "red", ownedCovers: ["navy"], ownedInks: ["red"] },
       settings: { volume: 0.7, muted: false, explorer: false, units: "F", installHintDismissed: false, theme: "auto", syncHintDismissed: false, dialSide: "right", tuneHintSeen: false },
@@ -33,7 +34,8 @@
       listen: {},
       // cc -> seconds of live radio heard from that country
       listenArt: {},
-      // cc -> artworks earned there by listening
+      visits: {},
+      // cc -> { last: ISO date, count } for every country you've flown to                 // cc -> artworks earned there by listening
       lastExport: null,
       // ISO date of the last backup file
       stampsAtExport: 0,
@@ -54,6 +56,26 @@
   }
   function migrate(s2) {
     const d = defaults();
+    if (s2.upgrades && s2.upgrades.tickets !== void 0) {
+      const refund = FREQUENT_FLYER_COSTS.slice(0, s2.upgrades.tickets).reduce((a, b) => a + b, 0);
+      if (refund) {
+        s2.miles = (s2.miles || 0) + refund;
+        s2.ticketRefund = refund;
+      }
+      delete s2.upgrades.tickets;
+    }
+    if (s2.trip) {
+      delete s2.trip.tickets;
+      delete s2.trip.ticketsMax;
+    }
+    if (!s2.visits) {
+      s2.visits = {};
+      for (const p of s2.postcards || []) {
+        const v = s2.visits[p.cc] || (s2.visits[p.cc] = { last: p.heardAt, count: 0 });
+        v.count++;
+        if (p.heardAt > v.last) v.last = p.heardAt;
+      }
+    }
     for (const k of Object.keys(d)) if (s2[k] === void 0) s2[k] = d[k];
     for (const k of Object.keys(d.upgrades)) if (s2.upgrades[k] === void 0) s2.upgrades[k] = 0;
     for (const k of Object.keys(d.settings)) if (s2.settings[k] === void 0) s2.settings[k] = d.settings[k];
@@ -175,7 +197,6 @@
     save();
     return state;
   }
-  var ticketsPerTrip = () => CONFIG.BASE_TICKETS + state.upgrades.tickets;
   var stationsPerDial = () => CONFIG.BASE_STATIONS_PER_DIAL + state.upgrades.dial;
 
   // src/worlddata.js
@@ -279,6 +300,12 @@
       }
     }
     throw lastErr || new Error("All Radio Browser mirrors failed");
+  }
+  async function getStationByUuid(uuid) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uuid || "")) return null;
+    const list = await rb("/json/stations/byuuid/" + uuid);
+    const s2 = (list || [])[0];
+    return s2 && s2.url_resolved ? normStation(s2) : null;
   }
   var PLAYLIST_EXT = /\.(m3u8|m3u|pls|asx|xspf|ram|smil)(\?|$)/i;
   var probe = typeof Audio !== "undefined" ? new Audio() : null;
@@ -1111,6 +1138,7 @@
     return img;
   }
   var ICONS = {
+    share: '<path d="M12 3v12M7.5 7.5L12 3l4.5 4.5"/><path d="M6 11H5v10h14V11h-1"/>',
     heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
     note: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
     prev: '<path d="M11 6l-6 6 6 6M19 6l-6 6 6 6"/>',
@@ -1310,7 +1338,7 @@
     }
     update(o) {
       Object.assign(this.opts, o);
-      const { regions, visited, featured, holidays, night, current, mode } = this.opts;
+      const { regions, visited, featured, holidays, night, current, mode, wanted } = this.opts;
       this.svg.classList.toggle("guess-mode", mode === "guess");
       const now = /* @__PURE__ */ new Date();
       for (const c of COUNTRIES) {
@@ -1324,6 +1352,7 @@
           e.classList.toggle("is-night", night && mode !== "guess" && isNightAt(c.lat, c.lng, now));
           e.classList.toggle("wrong", mode === "guess" && this.opts.guessed.includes(c.cc));
           e.classList.toggle("picked", this.opts.picked === c.cc);
+          e.classList.toggle("wanted", !!wanted && wanted.has(c.cc) && mode !== "guess");
         }
       }
       this.gNight.setAttribute("d", night && mode !== "guess" ? nightPath(now) : "");
@@ -1778,13 +1807,13 @@
     { id: "med", name: "Mediterranean Arc", icon: "\u26F5", group: "Routes", reward: 450, desc: "Spain, France, Italy, Greece, Croatia, Malta and Cyprus", ...countries(["ES", "FR", "IT", "GR", "HR", "MT", "CY"]) },
     { id: "east-asia", name: "East Asia Loop", icon: "\u{1F3EE}", group: "Routes", reward: 400, desc: "Japan, South Korea, China, Taiwan and Mongolia", ...countries(["JP", "KR", "CN", "TW", "MN"]) },
     { id: "silk-road", name: "Silk Road", icon: "\u{1F42B}", group: "Routes", reward: 500, desc: "T\xFCrkiye, Iran, Uzbekistan, Kazakhstan and China", ...countries(["TR", "IR", "UZ", "KZ", "CN"]) },
-    { id: "island-hopper", name: "Island Hopper", icon: "\u{1F3DD}\uFE0F", group: "Routes", reward: 400, desc: "6 island nations", ...distinct(6, (p) => ISLANDS.includes(p.cc) ? [p.cc] : [], (cc) => cc) },
+    { id: "island-hopper", place: "spot", name: "Island Hopper", icon: "\u{1F3DD}\uFE0F", group: "Routes", reward: 400, desc: "6 island nations", ...distinct(6, (p) => ISLANDS.includes(p.cc) ? [p.cc] : [], (cc) => cc) },
     // Regions
-    { id: "grand-tour", name: "The Grand Tour", icon: "\u{1F3A9}", group: "Regions", reward: 600, desc: "15 European countries", ...distinct(15, (p) => p.region === "europe" ? [p.cc] : [], (cc) => cc) },
-    { id: "latin-rhythms", name: "Latin Rhythms", icon: "\u{1F483}", group: "Regions", reward: 450, desc: "5 South American countries", ...distinct(5, (p) => p.region === "southamerica" ? [p.cc] : [], (cc) => cc) },
-    { id: "africa", name: "Savanna Skywave", icon: "\u{1F992}", group: "Regions", reward: 450, desc: "5 African countries", ...distinct(5, (p) => p.region === "africa" ? [p.cc] : [], (cc) => cc) },
-    { id: "oceania", name: "Pacific Drift", icon: "\u{1F30A}", group: "Regions", reward: 350, desc: "3 countries in Oceania", ...distinct(3, (p) => p.region === "oceania" ? [p.cc] : [], (cc) => cc) },
-    { id: "world", name: "Around the World", icon: "\u{1F30D}", group: "Regions", reward: 1e3, desc: "Stamps from 7 different world regions", ...distinct(7, (p) => [p.region], (r) => (REGIONS[r] || {}).name || r) },
+    { id: "grand-tour", place: "area", name: "The Grand Tour", icon: "\u{1F3A9}", group: "Regions", reward: 600, desc: "15 European countries", ...distinct(15, (p) => p.region === "europe" ? [p.cc] : [], (cc) => cc) },
+    { id: "latin-rhythms", place: "area", name: "Latin Rhythms", icon: "\u{1F483}", group: "Regions", reward: 450, desc: "5 South American countries", ...distinct(5, (p) => p.region === "southamerica" ? [p.cc] : [], (cc) => cc) },
+    { id: "africa", place: "area", name: "Savanna Skywave", icon: "\u{1F992}", group: "Regions", reward: 450, desc: "5 African countries", ...distinct(5, (p) => p.region === "africa" ? [p.cc] : [], (cc) => cc) },
+    { id: "oceania", place: "area", name: "Pacific Drift", icon: "\u{1F30A}", group: "Regions", reward: 350, desc: "3 countries in Oceania", ...distinct(3, (p) => p.region === "oceania" ? [p.cc] : [], (cc) => cc) },
+    { id: "world", place: "area", name: "Around the World", icon: "\u{1F30D}", group: "Regions", reward: 1e3, desc: "Stamps from 7 different world regions", ...distinct(7, (p) => [p.region], (r) => (REGIONS[r] || {}).name || r) },
     { id: "fifty", name: "Fifty Flags", icon: "\u{1F6A9}", group: "Regions", reward: 1500, desc: "Stations from 50 countries", ...distinct(50, (p) => [p.cc], (cc) => cc) },
     // Specials
     { id: "holiday", name: "Holiday Crasher", icon: "\u{1F389}", group: "Specials", reward: 250, desc: "A station from a country on its public holiday", ...count(1, (p) => !!p.holiday) },
@@ -1827,6 +1856,16 @@
     const have = Math.min(vals.length, set.need);
     const slots = Array.from({ length: set.need }, (_, i) => i < vals.length ? { filled: true, label: set.label ? set.label(vals[i]) : String(vals[i]), cc: /^[A-Z]{2}$/.test(vals[i]) ? vals[i] : null } : { filled: false });
     return { have, need: set.need, slots, done: vals.length >= set.need };
+  }
+  function setsWanting(postcards, { spotOnly = false } = {}) {
+    const open = SETS.filter((set) => set.id !== "fifty" && (set.kind === "countries" || set.place && (!spotOnly || set.place === "spot")) && !setProgress(set, postcards).done);
+    const seen = new Map(open.map((set) => [set.id, new Set(set.kind === "countries" ? postcards.map((p) => p.cc) : postcards.flatMap((p) => set.values(p)))]));
+    return (cc, region) => open.filter((set) => {
+      const got = seen.get(set.id);
+      if (set.kind === "countries") return set.list.includes(cc) && !got.has(cc);
+      const vals = set.values({ cc, region, languages: [], genres: [] });
+      return vals.length > 0 && vals.some((v) => !got.has(v));
+    });
   }
   function newlyCompleted(postcards, completed) {
     return SETS.filter((s2) => !completed[s2.id] && setProgress(s2, postcards).done);
@@ -1965,6 +2004,10 @@
         const st = this.target;
         if (st) this.o.onSong(st);
       } } }, icon("note"));
+      this.shareBtn = h("button.btn.icon", { title: "Share this station with a friend", "aria-label": "Share this station", on: { click: () => {
+        const st = this.target;
+        if (st && this.o.onShare) this.o.onShare(st);
+      } } }, icon("share"));
       this.stampBtn = h("button.btn.stamp-btn", { disabled: true, on: { click: () => this._stamp() } }, h("span.stamp-label", "Stamp"), this.stampSub = h("span.stamp-sub"));
       const seekL = h("button.btn.icon.seek", { title: "Previous found station ( [ )", "aria-label": "Previous found station", on: { click: () => this.seek(-1) } }, icon("prev"));
       const seekR = h("button.btn.icon.seek", { title: "Next found station ( ] )", "aria-label": "Next found station", on: { click: () => this.seek(1) } }, icon("next"));
@@ -1973,7 +2016,7 @@
         "div.deck",
         h("div.knob-wrap", this.knob, h("div.knob-label", "Tuning")),
         this.stampBtn,
-        h("div.deck-btns", seekL, this.favBtn, this.songBtn, seekR),
+        h("div.deck-btns", seekL, this.favBtn, this.shareBtn, this.songBtn, seekR),
         h("p.deck-hint", "Stations are hidden. Turn slowly and listen: the static thins and a whistle rises as you get close. Hold the needle on a station until the lock fills, then stamp it.")
       );
       this.presetEls = o.stations.map((st, i) => h("button.preset", { on: { click: () => this.seekTo(i) } }));
@@ -2329,6 +2372,7 @@
       const playing = st && this.tuned === st && (status2 === "live" || status2 === "buffering");
       this.songBtn.disabled = !playing;
       this.favBtn.disabled = !playing || o.explorer;
+      this.shareBtn.disabled = !playing || o.explorer;
       const fav = st && o.isFav(st);
       this.favBtn.classList.toggle("on", !!fav);
       this.presetCount.textContent = `${nFound} / ${o.stations.length}`;
@@ -2514,6 +2558,7 @@
         "div.pf-actions",
         h("button.btn", { on: { click: () => app2 && app2.replay(p) } }, "\u25B6 Play live"),
         heart("stations", () => ({ id: p.uuid, name: p.name, url: p.url, cc: p.cc, state: p.state, homepage: p.homepage || "" }), "Favorite"),
+        h("button.btn.ghost", { on: { click: () => app2 && app2.shareStation(p) } }, icon("share"), " Share"),
         p.homepage ? h("a.btn.ghost", { href: p.homepage, target: "_blank", rel: "noopener" }, "Station website") : null,
         h("span.dim.small", `\u2726 ${p.miles} mi`)
       )
@@ -2525,12 +2570,12 @@
     if (app2) app2.replay(p);
     modal(renderPostcardFull(p), { cls: "postcard-modal" });
   }
-  var TABS = [["id", "Identity"], ["sets", "Sets"], ["cards", "Postcards"], ["art", "Gallery"], ["favs", "Favorites"]];
+  var TABS = [["id", "Identity"], ["sets", "Sets"], ["places", "Countries"], ["cards", "Postcards"], ["art", "Gallery"], ["favs", "Favorites"]];
   function openAlbum() {
     const S2 = getState();
-    const pages = buildPages(S2);
-    let idx = 0;
     const single = () => window.innerWidth < 900;
+    const pages = buildPages(S2, !single());
+    let idx = 0;
     const left = h("div.page.pg-left"), right = h("div.page.pg-right");
     const book = h("div.book", left, h("div.spine"), right);
     const pageNo = h("span.page-no");
@@ -2607,8 +2652,13 @@
   function blank() {
     return h("div.page-inner.blank", h("div.watermark", "\u2708"));
   }
-  function buildPages(S2) {
-    const pages = [];
+  function buildPages(S2, spreads = false) {
+    const list = [];
+    const pages = { push: (pg) => {
+      const last = list[list.length - 1];
+      if (spreads && last && last.kind !== pg.kind && list.length % 2) list.push({ kind: last.kind, render: blank });
+      list.push(pg);
+    } };
     pages.push({ kind: "id", render: () => idPage(S2) });
     pages.push({ kind: "id", render: () => honorsPage(S2) });
     const perPage = 3;
@@ -2616,6 +2666,11 @@
       const chunk = SETS.slice(i, i + perPage);
       pages.push({ kind: "sets", render: () => setsPage(S2, chunk, i / perPage + 1, Math.ceil(SETS.length / perPage)) });
     }
+    const places = countryRows(S2), perPlaces = 8;
+    for (let i = 0; i < Math.max(1, places.length); i += perPlaces) {
+      pages.push({ kind: "places", render: () => countriesPage(S2, places.slice(i, i + perPlaces), i / perPlaces, Math.max(1, Math.ceil(places.length / perPlaces)), places.length) });
+    }
+    pages.push({ kind: "places", render: () => wantedPage(S2) });
     const cards = [...S2.postcards].reverse();
     if (!cards.length) pages.push({ kind: "cards", render: () => h("div.page-inner", h("h2.page-title", "Postcards"), h("p.dim.center.empty", "Your postcards will gather here. Fly somewhere, find a broadcast, and stamp it.")) });
     for (let i = 0; i < cards.length; i += 4) {
@@ -2633,7 +2688,53 @@
     pages.push({ kind: "favs", render: () => favArtPage(S2) });
     pages.push({ kind: "favs", render: () => favPlacesPage(S2) });
     pages.push({ kind: "favs", render: () => songLogPage(S2) });
-    return pages;
+    return list;
+  }
+  function sinceText(iso) {
+    const days = Math.floor((Date.now() - new Date(iso)) / 864e5);
+    return days < 1 ? "today" : days < 2 ? "yesterday" : days < 14 ? `${days} days ago` : days < 60 ? `${Math.round(days / 7)} weeks ago` : new Date(iso).toLocaleDateString(void 0, { month: "short", year: "numeric" });
+  }
+  function countryRows(S2) {
+    const stamps = {};
+    for (const p of S2.postcards) stamps[p.cc] = (stamps[p.cc] || 0) + 1;
+    return Object.entries(S2.visits || {}).filter(([cc, v]) => byCC[cc] && v.last).map(([cc, v]) => ({ cc, last: v.last, stamps: stamps[cc] || 0, min: Math.round(((S2.listen || {})[cc] || 0) / 60) })).sort((a, b) => b.last > a.last ? 1 : -1);
+  }
+  var toMap = (e, cc) => {
+    const app2 = window.radioPassport;
+    e.target.closest(".modal").querySelector(".modal-x").click();
+    app2.showPlace(cc);
+  };
+  function countriesPage(S2, rows, n, total, count2) {
+    return h(
+      "div.page-inner",
+      h("h2.page-title", "Countries", h("span.dim", count2 ? ` \xB7 ${count2} visited${total > 1 ? ` \xB7 page ${n + 1} of ${total}` : ""}` : "")),
+      rows.length ? h("div.fav-list", rows.map((r) => h(
+        "button.fav-row.country-row",
+        { on: { click: (e) => toMap(e, r.cc) } },
+        flag(r.cc, 28, byCC[r.cc].flag),
+        h("div.fav-text", h("b", byCC[r.cc].name), h("div.dim.small", [`${r.stamps} stamp${r.stamps === 1 ? "" : "s"}`, r.min ? `${r.min} min heard` : null, `last visit ${sinceText(r.last)}`].filter(Boolean).join(" \xB7 "))),
+        h("span.dim", "\u203A")
+      ))) : empty("Every country you fly to lands here, with when you were last there.")
+    );
+  }
+  function wantedPage(S2) {
+    const open = SETS.filter((set) => (set.kind === "countries" || set.place) && set.id !== "fifty" && !setProgress(set, S2.postcards).done);
+    const got = new Set(S2.postcards.map((p) => p.cc));
+    const chip = (cc) => byCC[cc] ? h("button.want-chip", { title: byCC[cc].name, on: { click: (e) => toMap(e, cc) } }, flag(cc, 20, byCC[cc].flag), h("span", byCC[cc].name)) : null;
+    return h(
+      "div.page-inner",
+      h("h2.page-title", "Still wanted"),
+      h("p.dim.small", "Where your unfinished sets would like a stamp. On the map, the Sets filter lights these up."),
+      open.length ? h("div.want-list", open.map((set) => {
+        let what;
+        if (set.kind === "countries") what = h("div.want-chips", set.list.filter((cc) => !got.has(cc)).map(chip));
+        else if (set.place === "spot") {
+          const left = COUNTRIES.filter((c) => set.values({ cc: c.cc, region: c.region }).length && !got.has(c.cc)).map((c) => c.cc);
+          what = h("div.want-chips", left.slice(0, 10).map(chip), left.length > 10 ? h("span.dim.small", `and ${left.length - 10} more`) : null);
+        } else what = h("div.dim.small", set.desc);
+        return h("div.want", h("div.want-head", h("span.set-icon", set.icon), h("b", set.name)), what);
+      })) : empty("Every set that needs particular places is complete. Wonderful.")
+    );
   }
   var empty = (t) => h("p.dim.center.empty-small", t);
   function favStationsPage(S2) {
@@ -3058,6 +3159,17 @@
     for (const p of S.postcards) m[p.cc] = (m[p.cc] || 0) + 1;
     return m;
   }
+  var stopsText = (n) => `${n} stop${n === 1 ? "" : "s"}`;
+  var bigTrip = (t) => t && t.legs.length >= CONFIG.SUGGEST_HOME_AFTER;
+  function noteVisit(cc) {
+    const v = S.visits[cc] || (S.visits[cc] = { last: null, count: 0 });
+    v.last = (/* @__PURE__ */ new Date()).toISOString();
+    v.count++;
+  }
+  function sinceText2(iso) {
+    const days = Math.floor((Date.now() - new Date(iso)) / 864e5);
+    return days < 1 ? "today" : days < 2 ? "yesterday" : days < 14 ? `${days} days ago` : days < 60 ? `${Math.round(days / 7)} weeks ago` : new Date(iso).toLocaleDateString(void 0, { month: "short", year: "numeric" });
+  }
   function addMiles(n) {
     S.miles += n;
     S.milesLifetime += n;
@@ -3100,7 +3212,7 @@
     const root = $("#app");
     root.innerHTML = "";
     app.milesEl = h("span.miles-val");
-    app.ticketsEl = h("div.tickets");
+    app.ticketsEl = h("span.trip-stops");
     app.themeBtn = h("button.btn.icon.ghost", { on: { click: toggleTheme } });
     app.destHead = h("div.dest-head");
     const header = h(
@@ -3116,7 +3228,7 @@
       ),
       h(
         "div.top-right",
-        h("div.tickets-wrap", h("span.label", "Tickets"), app.ticketsEl),
+        h("div.tickets-wrap", h("span.label", "Trip"), app.ticketsEl),
         h("button.miles", { title: "Miles: spend them in Duty Free", on: { click: () => openShop() } }, app.milesEl, h("span.miles-unit", "mi")),
         h("button.btn.icon.ghost.phone-only", { title: "Settings & backup", "aria-label": "Settings & backup", on: { click: openSettings } }, icon("gear"))
       )
@@ -3178,10 +3290,7 @@
   phoneMQ.addEventListener && phoneMQ.addEventListener("change", () => setTab(app.tab));
   function renderHeader() {
     app.milesEl.textContent = fmt(S.miles);
-    app.ticketsEl.innerHTML = "";
-    if (S.trip) {
-      for (let i = 0; i < S.trip.ticketsMax; i++) app.ticketsEl.append(h("i.ticket" + (i < S.trip.tickets ? "" : ".used"), { title: i < S.trip.tickets ? "Travel ticket" : "Used" }));
-    } else app.ticketsEl.append(h("span.no-trip", "No trip"));
+    app.ticketsEl.textContent = S.trip ? `#${S.trip.number} \xB7 ${stopsText(S.trip.legs.length)}` : "None yet";
     document.documentElement.style.setProperty("--cover", COVERS[S.cosmetics.cover].color);
     document.documentElement.style.setProperty("--cover-accent", COVERS[S.cosmetics.cover].accent);
     document.documentElement.style.setProperty("--ink", INKS[S.cosmetics.ink].color);
@@ -3198,16 +3307,16 @@
       startTrip();
       setTab("map");
       toast("Bon voyage! Pick a country on the map.");
-    } } }, "Start a new trip") : t.tickets > 0 ? h("button.btn.primary", { on: { click: () => {
+    } } }, "Start a new trip") : h("button.btn.primary", { on: { click: () => {
       setTab("map");
       toast("Pick a country on the map.");
-    } } }, "Choose a destination") : h("button.btn", { on: { click: endTripPrompt } }, "Head home");
+    } } }, "Choose a destination");
     app.lcdSlot.replaceChildren(h(
       "div.display.standby",
       h("div.disp-top", h("span.onair", h("span.lamp"), h("span.lamp-text", "Standby")), h("span.found-count", t ? `Trip ${t.number}` : "")),
       h("div.freq", h("span.freq-num", "\u2013 \u2013.\u2013"), h("span.freq-unit", "MHz")),
       h("div.disp-name", t ? "Ready for take-off" : "Welcome aboard"),
-      h("div.disp-meta", t ? `${t.tickets} ticket${t.tickets === 1 ? "" : "s"} left. Fly somewhere, then tune the band to find live stations.` : `Each trip gives you ${ticketsPerTrip()} tickets. Fly to a country, tune in, and stamp what you hear.`),
+      h("div.disp-meta", t ? `${stopsText(t.legs.length)} so far. Fly anywhere, then tune the band to find live stations.` : "Fly to a country, tune in, and stamp what you hear. Go as far as you like."),
       h("div.standby-go", go)
     ));
     app.deckSlot.replaceChildren(h(
@@ -3343,6 +3452,77 @@
     if (app.tuner && (!isPhone() || app.tab === "radio")) app.tuner.resume();
   }
   app.replay = replayPostcard;
+  var shareUrl = (uuid) => `${location.origin}${location.pathname}?s=${uuid}`;
+  async function shareStation(st) {
+    const c = byCC[st.cc] || {};
+    const where = [st.state, c.name].filter(Boolean).join(", ");
+    const url = shareUrl(st.uuid);
+    const text = `${st.name}, live from ${where || "somewhere far away"}. Tune in on Radio Passport:`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: st.name, text, url });
+        return;
+      } catch (e) {
+        if (e && e.name === "AbortError") return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(`${text} ${url}`);
+      toast("Link copied. Send it to a friend.");
+      return;
+    } catch {
+    }
+    const input = h("input.text-input", { value: url, readonly: true, on: { focus: (e) => e.target.select() } });
+    modal([h("h2", "Share this station"), h("p.dim.small", "Copy this link and send it to a friend."), input], { cls: "small" });
+    setTimeout(() => input.focus(), 50);
+  }
+  app.shareStation = shareStation;
+  async function sharedLanding(uuid) {
+    const box = h("div.shared", h("p.dim", "Tuning in to your friend's station\u2026"));
+    const m = modal(box, { cls: "small shared-modal" });
+    const st = await getStationByUuid(uuid).catch(() => null);
+    const c = st && byCC[st.cc];
+    if (!st || !c) {
+      box.replaceChildren(
+        h("h2", "That station has gone quiet"),
+        h("p", "The station from this link isn't in the radio directory any more. Stations come and go. Plenty more are on the air."),
+        h("div.row.end", h("button.btn.primary", { on: { click: () => {
+          m.close();
+          welcome();
+        } } }, S.postcards.length ? "Back to my passport" : "Start your own passport"))
+      );
+      return;
+    }
+    const where = [st.state, c.name].filter(Boolean).join(", ");
+    const art = h("div.shared-art", artBlock({ cc: st.cc, country: c.name }));
+    getArtwork(c.name, st.uuid, st.state).then((a) => {
+      if (a && a.image) art.replaceChildren(artBlock({ cc: st.cc, country: c.name, art: a }));
+    }).catch(() => {
+    });
+    const play = h("button.btn.primary", { on: { click: () => {
+      if (app.replaying && app.replaying.uuid === st.uuid) {
+        stopReplay();
+        play.textContent = "\u25B6 Play live";
+        return;
+      }
+      replayPostcard(st);
+      play.textContent = "\u25A0 Stop";
+    } } }, "\u25B6 Play live");
+    const locked = !S.regions.includes(c.region);
+    const go = h("button.btn", { on: { click: () => {
+      audio.unlock();
+      if (app.replaying) stopReplay();
+      m.close();
+      flyTo(st.cc);
+    } } }, S.postcards.length || S.trip ? `Fly to ${c.name}` : "Start your own passport");
+    box.replaceChildren(
+      h("div.shared-label", "A postcard from a friend"),
+      art,
+      h("div.fly-head", flag(st.cc, 44, c.flag), h("div", h("h2", st.name), h("div.dim", where))),
+      h("p.dim.small", `Live radio, right now, from ${c.name}. ${locked ? "A friend's invitation gets you there even before that region is on your route map. " : ""}Fly there to tune the dial, find more stations and stamp them into a passport of your own.`),
+      h("div.shared-actions", play, go, heart("stations", () => stationFav(st)))
+    );
+  }
   var wakeAudio = () => {
     audio.unlock();
     if (audio.ctx && audio.ctx.state === "running") for (const ev of ["touchend", "click", "keydown"]) document.removeEventListener(ev, wakeAudio, true);
@@ -3569,13 +3749,27 @@
       featured: dailyCountry(),
       holidays: app.holidaysToday,
       night: S.upgrades.ferry > 0,
+      wanted: app.showWanted ? wantedSet() : null,
       current: S.trip && S.trip.current && (!S.trip.current.mystery || S.trip.current.revealed) ? S.trip.current.cc : null,
       ...extra
     });
     app.regionBar.innerHTML = "";
+    app.regionBar.append(h("button.region-chip.sets-chip" + (app.showWanted ? ".on" : ""), { "aria-pressed": String(!!app.showWanted), title: "Light up countries your unfinished sets still want", on: { click: toggleWanted } }, "Sets"));
     for (const [id, r] of Object.entries(REGIONS)) {
       const open = S.regions.includes(id);
       app.regionBar.append(h("button.region-chip" + (open ? "" : ".locked"), { on: { click: () => app.map.zoomToRegion(id) }, title: open ? r.name : `${r.name}: locked. Unlock in Duty Free` }, r.name));
+    }
+  }
+  function wantedSet() {
+    const want = setsWanting(S.postcards, { spotOnly: true });
+    return new Set(COUNTRIES.filter((c) => S.regions.includes(c.region) && want(c.cc, c.region).length).map((c) => c.cc));
+  }
+  function toggleWanted() {
+    app.showWanted = !app.showWanted;
+    renderMap();
+    if (app.showWanted) {
+      const n = app.map.opts.wanted.size;
+      toast(n ? `${n} ${n === 1 ? "country" : "countries"} on your open routes are wanted by your sets.` : "None of your open sets need a particular country right now.", { ms: 4e3 });
     }
   }
   function mapTipInfo(cc) {
@@ -3598,8 +3792,8 @@
     let label, name, sub, extra = [];
     if (!cur) {
       label = t ? `Trip ${t.number}` : "No trip";
-      name = t ? t.tickets > 0 ? "Where to?" : "Trip complete" : "Radio Passport";
-      sub = t ? t.tickets > 0 ? `${t.tickets} ticket${t.tickets === 1 ? "" : "s"} left \xB7 pick a country` : "Out of tickets \xB7 head home" : "Tune in \xB7 travel \xB7 collect";
+      name = t ? "Where to?" : "Radio Passport";
+      sub = t ? `${stopsText(t.legs.length)} so far \xB7 pick a country` : "Tune in \xB7 travel \xB7 collect";
     } else if (hidden) {
       label = "Mystery flight";
       name = "Somewhere\u2026";
@@ -3618,7 +3812,7 @@
     }
     const heartBtn = cur && !hidden ? heart("places", () => ({ id: cur.cc, name: byCC[cur.cc].name })) : null;
     app.destBox.replaceChildren(...[h("div.dest-label", label), h("div.dest-name", name, heartBtn), h("div.dest-sub", sub), extra.length ? h("div.badges", extra) : null].filter(Boolean));
-    const phoneSub = cur ? [sub, `${t.tickets} ticket${t.tickets === 1 ? "" : "s"} left`].filter(Boolean).join(" \xB7 ") : sub;
+    const phoneSub = cur ? [sub, `Stop ${t.legs.length}`].filter(Boolean).join(" \xB7 ") : sub;
     app.destHead.replaceChildren(h("div.dh-name", name), h("div.dh-sub", phoneSub));
   }
   function renderInfo() {
@@ -3630,7 +3824,7 @@
     if (!t) {
       trip.append(
         h("div.block-head", "Next trip"),
-        h("p", `${ticketsPerTrip()} tickets. Fly somewhere, then tune the band to find live broadcasts.`),
+        h("p", "Fly anywhere, as often as you like, then tune the band to find live broadcasts. Head home whenever you want to see the trip together."),
         h("button.btn.primary.wide", { on: { click: () => {
           audio.unlock();
           startTrip();
@@ -3641,14 +3835,14 @@
     } else {
       const cur = t.current;
       trip.append(
-        h("div.block-head", `Trip ${t.number}`, h("span", `${t.tickets} / ${t.ticketsMax} tickets`)),
+        h("div.block-head", `Trip ${t.number}`, h("span", stopsText(t.legs.length))),
         h("div.stats3", h("div", h("b", t.stamps.length), h("span", "stamps")), h("div", h("b", t.legs.length), h("span", "flights")), h("div", h("b", fmt(t.miles)), h("span", "miles")))
       );
       if (cur && isPhone()) trip.append(h("button.btn.wide", { on: { click: () => setTab("radio") } }, cur.mystery && !cur.revealed ? "Back to the mystery dial" : `Back to the radio in ${byCC[cur.cc].name}`));
-      if (t.tickets > 0) trip.append(h("p.dim.small", cur ? "Pick another country on the map to fly onward." : "Pick any unlocked country on the map."));
-      else trip.append(h("p.dim.small", "Out of tickets. Listen as long as you like, then head home to wrap up the trip."));
-      if (S.settings.explorer && t.tickets > 0) trip.append(h("button.btn.wide", { on: { click: mysteryFlight } }, "Mystery flight"));
-      trip.append(h("button.btn.ghost.wide", { on: { click: endTripPrompt } }, "Head home & end trip"));
+      if (bigTrip(t)) trip.append(h("p.dim.small.suggest-home", `That's quite a journey. Head home whenever you like to see the whole trip together, or keep going: there's no limit.`));
+      else trip.append(h("p.dim.small", cur ? "Pick another country on the map to fly onward." : "Pick any unlocked country on the map."));
+      if (S.settings.explorer) trip.append(h("button.btn.wide", { on: { click: mysteryFlight } }, "Mystery flight"));
+      trip.append(h("button.btn.wide" + (bigTrip(t) ? "" : ".ghost"), { on: { click: endTripPrompt } }, "Head home & end trip"));
     }
     s2.append(trip);
     const today = todayBlock();
@@ -3790,9 +3984,17 @@
     if (dailyCountry() === cc) badges.append(h("span.badge.gold", `\u2605 Featured today +${CONFIG.BONUS_DAILY_COUNTRY} mi`));
     if (app.holidaysToday[cc]) badges.append(h("span.badge", `Holiday: ${app.holidaysToday[cc]}`));
     const n = visitedCounts()[cc];
-    if (n) badges.append(h("span.badge", `${n} stamp${n > 1 ? "s" : ""} collected`));
+    if (n) badges.append(h("span.badge", `${n} stamp${n > 1 ? "s" : ""} here`));
+    const v = S.visits[cc];
+    if (v && v.last) badges.append(h("span.badge", `Last visit ${sinceText2(v.last)}`));
     if (S.upgrades.ferry && isNightAt(c.lat, c.lng)) badges.append(h("span.badge.night", "Night-time"));
     body.push(badges);
+    const wants = setsWanting(S.postcards)(cc, c.region);
+    if (wants.length) body.push(h(
+      "div.fly-sets",
+      h("div.sub-head", "Your sets want a stamp here"),
+      h("div.fly-set-list", wants.map((set) => h("span.fly-set", h("span.set-icon", set.icon), set.name)))
+    ));
     let m;
     const actions = h("div.row.end");
     if (locked) {
@@ -3808,18 +4010,12 @@
         m.close();
         showTuner();
       } } }, "Back to the radio"));
-    } else if (t && t.tickets <= 0) {
-      body.push(h("p", "You are out of tickets for this trip. Head home to finish it and start a fresh one."));
-      actions.append(h("button.btn", { on: { click: () => {
-        m.close();
-        endTripPrompt();
-      } } }, "Head home"));
     } else {
-      if (!t) body.push(h("p.dim", `This starts a new trip with ${ticketsPerTrip()} tickets.`));
+      if (!t) body.push(h("p.dim", "This starts a new trip."));
       actions.append(h("button.btn.primary", { on: { click: () => {
         m.close();
         flyTo(cc);
-      } } }, `Fly here \xB7 1 ticket`));
+      } } }, "Fly here"));
     }
     body.push(actions);
     m = modal(body, { cls: "small fly-modal", onClose: () => app.map.pick(null) });
@@ -3828,7 +4024,7 @@
     S.tripCount += 1;
     const before = {};
     for (const set of SETS) before[set.id] = setProgress(set, S.postcards).have;
-    S.trip = { id: "t" + Date.now(), number: S.tripCount, startedAt: (/* @__PURE__ */ new Date()).toISOString(), tickets: ticketsPerTrip(), ticketsMax: ticketsPerTrip(), stamps: [], miles: 0, legs: [], setsBefore: before, setsCompleted: [], current: null };
+    S.trip = { id: "t" + Date.now(), number: S.tripCount, startedAt: (/* @__PURE__ */ new Date()).toISOString(), stamps: [], miles: 0, legs: [], setsBefore: before, setsCompleted: [], current: null };
     save();
     renderHeader();
     if (!app.tuner) renderIdle();
@@ -3836,23 +4032,22 @@
   }
   async function flyTo(cc, { mystery = false } = {}) {
     if (!S.trip) startTrip();
-    if (S.trip.tickets <= 0) return;
     const c = byCC[cc];
     toast(mystery ? "Checking the airwaves at a secret destination\u2026" : `Checking the airwaves over ${c.name}\u2026`, { ms: 2500 });
     const list = await getStations(cc);
     if (list === null) {
-      toast("The radio directory is unreachable right now. Your ticket is safe. Try again in a moment.", { ms: 5e3 });
+      toast("The radio directory is unreachable right now. Try again in a moment.", { ms: 5e3 });
       return false;
     }
     if (!list.length) {
-      if (!mystery) toast(`No playable live streams in ${c.name} right now. Ticket not used.`, { ms: 4500 });
+      if (!mystery) toast(`No playable live streams in ${c.name} right now. Try somewhere else, or come back later.`, { ms: 4500 });
       return false;
     }
     const n = stationsPerDial();
     const stations = pickStations(list, n, collectedSet());
     const from = S.trip.current ? S.trip.current.cc : S.trip.legs[S.trip.legs.length - 1] || null;
-    S.trip.tickets -= 1;
     S.trip.legs.push(cc);
+    if (!mystery) noteVisit(cc);
     S.trip.current = { cc, mystery, revealed: !mystery, guesses: [], guessedRight: false, stations, freqs: assignFrequencies(stations.length), lock: {}, dead: {}, found: {}, stamped: [], landedAt: (/* @__PURE__ */ new Date()).toISOString() };
     save();
     if (app.tuner) {
@@ -3866,6 +4061,7 @@
     renderMap();
     if (!mystery && (!isPhone() || app.tab === "map")) await app.map.flight(from, cc);
     showTuner();
+    if (S.trip.legs.length === CONFIG.SUGGEST_HOME_AFTER) setTimeout(() => toast(`${CONFIG.SUGGEST_HOME_AFTER} stops on this trip! Head home whenever you like to see it all together. Or keep going.`, { ms: 6e3 }), 2500);
     return true;
   }
   async function mysteryFlight() {
@@ -3883,9 +4079,8 @@
   function endTripPrompt() {
     const t = S.trip;
     if (!t) return;
-    if (t.tickets > 0) {
-      confirmBox("Head home?", `You still have ${t.tickets} unused ticket${t.tickets > 1 ? "s" : ""}. Everything you stamped stays in your passport either way.`, "Head home", "Keep traveling").then((ok) => ok && endTrip());
-    } else endTrip();
+    if (!t.legs.length) return endTrip();
+    confirmBox("Head home?", `This wraps up trip ${t.number} (${stopsText(t.legs.length)}) and shows what you collected. Everything you stamped stays in your passport.`, "Head home", "Keep traveling").then((ok) => ok && endTrip());
   }
   function endTrip() {
     const t = S.trip;
@@ -3966,6 +4161,7 @@
       isFav: (st) => app.fav.has("stations", st.uuid),
       onFav: (st) => app.fav.toggle("stations", stationFav(st)),
       onSong: (st) => songMoment(st),
+      onShare: (st) => shareStation(st),
       onTuned: () => {
       },
       onDead: async (st, idx) => {
@@ -4062,6 +4258,7 @@
     };
   }
   function reveal() {
+    noteVisit(S.trip.current.cc);
     if (app.tuner) app.tuner.setExplorer(false);
     loadPlace(S.trip.current);
     renderInfo();
@@ -4224,10 +4421,6 @@
         body.append(item(u.icon, u.name, u.desc, u.costs[lvl], lvl >= max ? max > 1 ? "Maxed" : true : false, () => {
           S.upgrades[id]++;
           toast(`${u.name} acquired!`, {});
-          if (S.trip && id === "tickets") {
-            S.trip.tickets++;
-            S.trip.ticketsMax++;
-          }
           if (app.tuner && id === "scanner") app.tuner.o.scanner = true;
         }, pips));
       }
@@ -4414,6 +4607,7 @@
     setTempUnit(S.settings.units);
     applyTheme();
     buildLayout();
+    noticeRefund();
     return S;
   }
   hooks({
@@ -4575,8 +4769,17 @@
     const since = S.postcards.length - (S.stampsAtExport || 0);
     return last ? `Last backup: ${last.toLocaleDateString()} (${since} new stamp${since === 1 ? "" : "s"} since).` : "No backup exported yet.";
   }
+  function noticeRefund() {
+    if (!S.ticketRefund) return;
+    const n = S.ticketRefund;
+    delete S.ticketRefund;
+    save();
+    renderHeader();
+    setTimeout(() => toast(`Travel tickets are gone: fly as much as you like. Your Frequent Flyer Card is refunded: +${fmt(n)} mi.`, { ms: 7e3 }), 1200);
+  }
   function boot() {
     buildLayout();
+    noticeRefund();
     check();
     const rec = recoveryFromUrl();
     if (rec) setTimeout(() => {
@@ -4605,6 +4808,15 @@
     if (since >= 5 && age > CONFIG.BACKUP_REMINDER_DAYS) {
       setTimeout(() => toast(`${since} stamps since your last backup. Settings \u2192 Export passport keeps them safe.`, { ms: 6e3 }), 1500);
     }
+    const shared = new URLSearchParams(location.search).get("s");
+    if (shared) {
+      history.replaceState(null, "", location.pathname + location.hash);
+      setTimeout(() => sharedLanding(shared), 300);
+      return;
+    }
+    welcome();
+  }
+  function welcome() {
     if (!S.postcards.length && !S.trip) {
       setTimeout(() => {
         const m = modal([

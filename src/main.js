@@ -5,9 +5,9 @@ import * as api from './api.js';
 import { audio } from './audio.js';
 import { WorldMap, byCC, isNightAt } from './map.js';
 import { Tuner, assignFrequencies } from './tuner.js';
-import { SETS, setProgress, newlyCompleted, canonGenres, canonLanguages, GENRE_LABEL, cap } from './sets.js';
+import { SETS, setProgress, setsWanting, newlyCompleted, canonGenres, canonLanguages, GENRE_LABEL, cap } from './sets.js';
 import { h, $, fmt, flag, toast, modal, confirmBox, todayStr, hashStr, temp, setTempUnit, icon } from './ui.js';
-import { openAlbum, postcardCard, renderPostcardFull, heart, rarityWhy } from './album.js';
+import { openAlbum, postcardCard, renderPostcardFull, heart, rarityWhy, artBlock } from './album.js';
 import { COUNTRIES } from './worlddata.js';
 import * as sync from './sync.js';
 
@@ -20,6 +20,13 @@ app.audio = audio;
 const regionCost = () => REGION_UNLOCK_COSTS[Math.min(REGION_UNLOCK_COSTS.length - 1, S.regions.length - 2)] || 3000;
 const collectedSet = () => new Set(S.postcards.map(p => p.uuid));
 function visitedCounts() { const m = {}; for (const p of S.postcards) m[p.cc] = (m[p.cc] || 0) + 1; return m; }
+const stopsText = n => `${n} stop${n === 1 ? '' : 's'}`;
+const bigTrip = t => t && t.legs.length >= CONFIG.SUGGEST_HOME_AFTER;
+function noteVisit(cc) { const v = S.visits[cc] || (S.visits[cc] = { last: null, count: 0 }); v.last = new Date().toISOString(); v.count++; }
+function sinceText(iso) {
+  const days = Math.floor((Date.now() - new Date(iso)) / 864e5);
+  return days < 1 ? 'today' : days < 2 ? 'yesterday' : days < 14 ? `${days} days ago` : days < 60 ? `${Math.round(days / 7)} weeks ago` : new Date(iso).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+}
 function addMiles(n) { S.miles += n; S.milesLifetime += n; if (S.trip) S.trip.miles += n; renderHeader(); }
 
 function dailyCountry() {
@@ -58,7 +65,7 @@ function buildLayout() {
   const root = $('#app');
   root.innerHTML = '';
   app.milesEl = h('span.miles-val');
-  app.ticketsEl = h('div.tickets');
+  app.ticketsEl = h('span.trip-stops');
   app.themeBtn = h('button.btn.icon.ghost', { on: { click: toggleTheme } });
   app.destHead = h('div.dest-head');
   const header = h('header.top',
@@ -70,7 +77,7 @@ function buildLayout() {
       h('button.btn.icon.ghost', { title: 'Settings & backup', 'aria-label': 'Settings & backup', on: { click: openSettings } }, icon('gear')),
       app.themeBtn),
     h('div.top-right',
-      h('div.tickets-wrap', h('span.label', 'Tickets'), app.ticketsEl),
+      h('div.tickets-wrap', h('span.label', 'Trip'), app.ticketsEl),
       h('button.miles', { title: 'Miles: spend them in Duty Free', on: { click: () => openShop() } }, app.milesEl, h('span.miles-unit', 'mi')),
       h('button.btn.icon.ghost.phone-only', { title: 'Settings & backup', 'aria-label': 'Settings & backup', on: { click: openSettings } }, icon('gear'))));
   app.bandSlot = h('section.c-band');
@@ -119,10 +126,7 @@ phoneMQ.addEventListener && phoneMQ.addEventListener('change', () => setTab(app.
 
 function renderHeader() {
   app.milesEl.textContent = fmt(S.miles);
-  app.ticketsEl.innerHTML = '';
-  if (S.trip) {
-    for (let i = 0; i < S.trip.ticketsMax; i++) app.ticketsEl.append(h('i.ticket' + (i < S.trip.tickets ? '' : '.used'), { title: i < S.trip.tickets ? 'Travel ticket' : 'Used' }));
-  } else app.ticketsEl.append(h('span.no-trip', 'No trip'));
+  app.ticketsEl.textContent = S.trip ? `#${S.trip.number} · ${stopsText(S.trip.legs.length)}` : 'None yet';
   document.documentElement.style.setProperty('--cover', COVERS[S.cosmetics.cover].color);
   document.documentElement.style.setProperty('--cover-accent', COVERS[S.cosmetics.cover].accent);
   document.documentElement.style.setProperty('--ink', INKS[S.cosmetics.ink].color);
@@ -138,12 +142,12 @@ function renderIdle() {
   app.bandSlot.replaceChildren(h('div.band', scale));
   const go = !t
     ? h('button.btn.primary', { on: { click: () => { audio.unlock(); startTrip(); setTab('map'); toast('Bon voyage! Pick a country on the map.'); } } }, 'Start a new trip')
-    : t.tickets > 0 ? h('button.btn.primary', { on: { click: () => { setTab('map'); toast('Pick a country on the map.'); } } }, 'Choose a destination') : h('button.btn', { on: { click: endTripPrompt } }, 'Head home');
+    : h('button.btn.primary', { on: { click: () => { setTab('map'); toast('Pick a country on the map.'); } } }, 'Choose a destination');
   app.lcdSlot.replaceChildren(h('div.display.standby',
     h('div.disp-top', h('span.onair', h('span.lamp'), h('span.lamp-text', 'Standby')), h('span.found-count', t ? `Trip ${t.number}` : '')),
     h('div.freq', h('span.freq-num', '– –.–'), h('span.freq-unit', 'MHz')),
     h('div.disp-name', t ? 'Ready for take-off' : 'Welcome aboard'),
-    h('div.disp-meta', t ? `${t.tickets} ticket${t.tickets === 1 ? '' : 's'} left. Fly somewhere, then tune the band to find live stations.` : `Each trip gives you ${store.ticketsPerTrip()} tickets. Fly to a country, tune in, and stamp what you hear.`),
+    h('div.disp-meta', t ? `${stopsText(t.legs.length)} so far. Fly anywhere, then tune the band to find live stations.` : 'Fly to a country, tune in, and stamp what you hear. Go as far as you like.'),
     h('div.standby-go', go)));
   app.deckSlot.replaceChildren(h('div.deck.idle', h('div.knob-wrap', h('div.knob', h('div.knob-grip'), h('div.knob-dot')), h('div.knob-label', 'Tuning')),
     h('button.btn.stamp-btn', { disabled: true }, h('span.stamp-label', 'Stamp'), h('span.stamp-sub'))));
@@ -241,6 +245,55 @@ function stopReplay() {
   if (app.tuner && (!isPhone() || app.tab === 'radio')) app.tuner.resume();
 }
 app.replay = replayPostcard;
+
+// ── sharing a station ────────────────────────────────────────
+// A link to the game that opens on one live station: a postcard from a friend, and the way in.
+const shareUrl = uuid => `${location.origin}${location.pathname}?s=${uuid}`;
+async function shareStation(st) {
+  const c = byCC[st.cc] || {};
+  const where = [st.state, c.name].filter(Boolean).join(', ');
+  const url = shareUrl(st.uuid);
+  const text = `${st.name}, live from ${where || 'somewhere far away'}. Tune in on Radio Passport:`;
+  if (navigator.share) {
+    try { await navigator.share({ title: st.name, text, url }); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(`${text} ${url}`); toast('Link copied. Send it to a friend.'); return; }
+  catch { /* no clipboard: show the link to copy by hand */ }
+  const input = h('input.text-input', { value: url, readonly: true, on: { focus: e => e.target.select() } });
+  modal([h('h2', 'Share this station'), h('p.dim.small', 'Copy this link and send it to a friend.'), input], { cls: 'small' });
+  setTimeout(() => input.focus(), 50);
+}
+app.shareStation = shareStation;
+
+/** Opened from a shared link: show the friend's station, ready to play. */
+async function sharedLanding(uuid) {
+  const box = h('div.shared', h('p.dim', 'Tuning in to your friend\'s station…'));
+  const m = modal(box, { cls: 'small shared-modal' });
+  const st = await api.getStationByUuid(uuid).catch(() => null);
+  const c = st && byCC[st.cc];
+  if (!st || !c) {
+    box.replaceChildren(h('h2', 'That station has gone quiet'),
+      h('p', 'The station from this link isn\'t in the radio directory any more. Stations come and go. Plenty more are on the air.'),
+      h('div.row.end', h('button.btn.primary', { on: { click: () => { m.close(); welcome(); } } }, S.postcards.length ? 'Back to my passport' : 'Start your own passport')));
+    return;
+  }
+  const where = [st.state, c.name].filter(Boolean).join(', ');
+  const art = h('div.shared-art', artBlock({ cc: st.cc, country: c.name }));
+  api.getArtwork(c.name, st.uuid, st.state).then(a => { if (a && a.image) art.replaceChildren(artBlock({ cc: st.cc, country: c.name, art: a })); }).catch(() => {});
+  const play = h('button.btn.primary', { on: { click: () => {
+    if (app.replaying && app.replaying.uuid === st.uuid) { stopReplay(); play.textContent = '▶ Play live'; return; }
+    replayPostcard(st); play.textContent = '■ Stop';
+  } } }, '▶ Play live');
+  const locked = !S.regions.includes(c.region);
+  const go = h('button.btn', { on: { click: () => { audio.unlock(); if (app.replaying) stopReplay(); m.close(); flyTo(st.cc); } } }, S.postcards.length || S.trip ? `Fly to ${c.name}` : 'Start your own passport');
+  box.replaceChildren(
+    h('div.shared-label', 'A postcard from a friend'),
+    art,
+    h('div.fly-head', flag(st.cc, 44, c.flag), h('div', h('h2', st.name), h('div.dim', where))),
+    h('p.dim.small', `Live radio, right now, from ${c.name}. ${locked ? 'A friend\'s invitation gets you there even before that region is on your route map. ' : ''}Fly there to tune the dial, find more stations and stamp them into a passport of your own.`),
+    h('div.shared-actions', play, go, heart('stations', () => stationFav(st))));
+}
 
 // iPhone and iPad start sound only from a complete tap (finger down and up), not from the press
 // that begins a drag. Wake the audio on every tap until it's running, so static is there from
@@ -408,13 +461,28 @@ function renderMap(extra = {}) {
   if (!app.map) return;
   app.map.update({
     regions: S.regions, visited: visitedCounts(), featured: dailyCountry(), holidays: app.holidaysToday,
-    night: S.upgrades.ferry > 0, current: S.trip && S.trip.current && (!S.trip.current.mystery || S.trip.current.revealed) ? S.trip.current.cc : null,
+    night: S.upgrades.ferry > 0, wanted: app.showWanted ? wantedSet() : null, current: S.trip && S.trip.current && (!S.trip.current.mystery || S.trip.current.revealed) ? S.trip.current.cc : null,
     ...extra,
   });
   app.regionBar.innerHTML = '';
+  app.regionBar.append(h('button.region-chip.sets-chip' + (app.showWanted ? '.on' : ''), { 'aria-pressed': String(!!app.showWanted), title: 'Light up countries your unfinished sets still want', on: { click: toggleWanted } }, 'Sets'));
   for (const [id, r] of Object.entries(REGIONS)) {
     const open = S.regions.includes(id);
     app.regionBar.append(h('button.region-chip' + (open ? '' : '.locked'), { on: { click: () => app.map.zoomToRegion(id) }, title: open ? r.name : `${r.name}: locked. Unlock in Duty Free` }, r.name));
+  }
+}
+
+/** Countries that particular unfinished sets still want (named lists, island nations). */
+function wantedSet() {
+  const want = setsWanting(S.postcards, { spotOnly: true });
+  return new Set(COUNTRIES.filter(c => S.regions.includes(c.region) && want(c.cc, c.region).length).map(c => c.cc));
+}
+function toggleWanted() {
+  app.showWanted = !app.showWanted;
+  renderMap();
+  if (app.showWanted) {
+    const n = app.map.opts.wanted.size;
+    toast(n ? `${n} ${n === 1 ? 'country' : 'countries'} on your open routes are wanted by your sets.` : 'None of your open sets need a particular country right now.', { ms: 4000 });
   }
 }
 
@@ -439,8 +507,8 @@ function renderDest() {
   let label, name, sub, extra = [];
   if (!cur) {
     label = t ? `Trip ${t.number}` : 'No trip';
-    name = t ? (t.tickets > 0 ? 'Where to?' : 'Trip complete') : 'Radio Passport';
-    sub = t ? (t.tickets > 0 ? `${t.tickets} ticket${t.tickets === 1 ? '' : 's'} left · pick a country` : 'Out of tickets · head home') : 'Tune in · travel · collect';
+    name = t ? 'Where to?' : 'Radio Passport';
+    sub = t ? `${stopsText(t.legs.length)} so far · pick a country` : 'Tune in · travel · collect';
   } else if (hidden) {
     label = 'Mystery flight'; name = 'Somewhere…';
     const left = 3 - cur.guesses.length;
@@ -457,7 +525,7 @@ function renderDest() {
   }
   const heartBtn = cur && !hidden ? heart('places', () => ({ id: cur.cc, name: byCC[cur.cc].name })) : null;
   app.destBox.replaceChildren(...[h('div.dest-label', label), h('div.dest-name', name, heartBtn), h('div.dest-sub', sub), extra.length ? h('div.badges', extra) : null].filter(Boolean));
-  const phoneSub = cur ? [sub, `${t.tickets} ticket${t.tickets === 1 ? '' : 's'} left`].filter(Boolean).join(' · ') : sub;
+  const phoneSub = cur ? [sub, `Stop ${t.legs.length}`].filter(Boolean).join(' · ') : sub;
   app.destHead.replaceChildren(h('div.dh-name', name), h('div.dh-sub', phoneSub));
 }
 
@@ -468,17 +536,17 @@ function renderInfo() {
   const trip = h('div.block.trip-block');
   if (!t) {
     trip.append(h('div.block-head', 'Next trip'),
-      h('p', `${store.ticketsPerTrip()} tickets. Fly somewhere, then tune the band to find live broadcasts.`),
+      h('p', 'Fly anywhere, as often as you like, then tune the band to find live broadcasts. Head home whenever you want to see the trip together.'),
       h('button.btn.primary.wide', { on: { click: () => { audio.unlock(); startTrip(); toast('Bon voyage! Pick a country on the map.'); if (isPhone()) setTab('map'); } } }, 'Start a new trip'));
   } else {
     const cur = t.current;
-    trip.append(h('div.block-head', `Trip ${t.number}`, h('span', `${t.tickets} / ${t.ticketsMax} tickets`)),
+    trip.append(h('div.block-head', `Trip ${t.number}`, h('span', stopsText(t.legs.length))),
       h('div.stats3', h('div', h('b', t.stamps.length), h('span', 'stamps')), h('div', h('b', t.legs.length), h('span', 'flights')), h('div', h('b', fmt(t.miles)), h('span', 'miles'))));
     if (cur && isPhone()) trip.append(h('button.btn.wide', { on: { click: () => setTab('radio') } }, cur.mystery && !cur.revealed ? 'Back to the mystery dial' : `Back to the radio in ${byCC[cur.cc].name}`));
-    if (t.tickets > 0) trip.append(h('p.dim.small', cur ? 'Pick another country on the map to fly onward.' : 'Pick any unlocked country on the map.'));
-    else trip.append(h('p.dim.small', 'Out of tickets. Listen as long as you like, then head home to wrap up the trip.'));
-    if (S.settings.explorer && t.tickets > 0) trip.append(h('button.btn.wide', { on: { click: mysteryFlight } }, 'Mystery flight'));
-    trip.append(h('button.btn.ghost.wide', { on: { click: endTripPrompt } }, 'Head home & end trip'));
+    if (bigTrip(t)) trip.append(h('p.dim.small.suggest-home', `That's quite a journey. Head home whenever you like to see the whole trip together, or keep going: there's no limit.`));
+    else trip.append(h('p.dim.small', cur ? 'Pick another country on the map to fly onward.' : 'Pick any unlocked country on the map.'));
+    if (S.settings.explorer) trip.append(h('button.btn.wide', { on: { click: mysteryFlight } }, 'Mystery flight'));
+    trip.append(h('button.btn.wide' + (bigTrip(t) ? '' : '.ghost'), { on: { click: endTripPrompt } }, 'Head home & end trip'));
   }
   s.append(trip);
 
@@ -581,9 +649,13 @@ function onMapPick(cc) {
   const badges = h('div.badges');
   if (dailyCountry() === cc) badges.append(h('span.badge.gold', `★ Featured today +${CONFIG.BONUS_DAILY_COUNTRY} mi`));
   if (app.holidaysToday[cc]) badges.append(h('span.badge', `Holiday: ${app.holidaysToday[cc]}`));
-  const n = visitedCounts()[cc]; if (n) badges.append(h('span.badge', `${n} stamp${n > 1 ? 's' : ''} collected`));
+  const n = visitedCounts()[cc]; if (n) badges.append(h('span.badge', `${n} stamp${n > 1 ? 's' : ''} here`));
+  const v = S.visits[cc]; if (v && v.last) badges.append(h('span.badge', `Last visit ${sinceText(v.last)}`));
   if (S.upgrades.ferry && isNightAt(c.lat, c.lng)) badges.append(h('span.badge.night', 'Night-time'));
   body.push(badges);
+  const wants = setsWanting(S.postcards)(cc, c.region);
+  if (wants.length) body.push(h('div.fly-sets', h('div.sub-head', 'Your sets want a stamp here'),
+    h('div.fly-set-list', wants.map(set => h('span.fly-set', h('span.set-icon', set.icon), set.name)))));
   let m;
   const actions = h('div.row.end');
   if (locked) {
@@ -592,12 +664,9 @@ function onMapPick(cc) {
     actions.append(h('button.btn' + (S.miles >= cost ? '' : '.disabled'), { disabled: S.miles < cost, on: { click: () => { buyRegion(c.region); m.close(); onMapPick(cc); } } }, `Unlock ${REGIONS[c.region].name} · ${fmt(cost)} mi`));
   } else if (isCurrent) {
     actions.append(h('button.btn.primary', { on: { click: () => { m.close(); showTuner(); } } }, 'Back to the radio'));
-  } else if (t && t.tickets <= 0) {
-    body.push(h('p', 'You are out of tickets for this trip. Head home to finish it and start a fresh one.'));
-    actions.append(h('button.btn', { on: { click: () => { m.close(); endTripPrompt(); } } }, 'Head home'));
   } else {
-    if (!t) body.push(h('p.dim', `This starts a new trip with ${store.ticketsPerTrip()} tickets.`));
-    actions.append(h('button.btn.primary', { on: { click: () => { m.close(); flyTo(cc); } } }, `Fly here · 1 ticket`));
+    if (!t) body.push(h('p.dim', 'This starts a new trip.'));
+    actions.append(h('button.btn.primary', { on: { click: () => { m.close(); flyTo(cc); } } }, 'Fly here'));
   }
   body.push(actions);
   m = modal(body, { cls: 'small fly-modal', onClose: () => app.map.pick(null) });
@@ -607,23 +676,22 @@ function onMapPick(cc) {
 function startTrip() {
   S.tripCount += 1;
   const before = {}; for (const set of SETS) before[set.id] = setProgress(set, S.postcards).have;
-  S.trip = { id: 't' + Date.now(), number: S.tripCount, startedAt: new Date().toISOString(), tickets: store.ticketsPerTrip(), ticketsMax: store.ticketsPerTrip(), stamps: [], miles: 0, legs: [], setsBefore: before, setsCompleted: [], current: null };
+  S.trip = { id: 't' + Date.now(), number: S.tripCount, startedAt: new Date().toISOString(), stamps: [], miles: 0, legs: [], setsBefore: before, setsCompleted: [], current: null };
   store.save(); renderHeader(); if (!app.tuner) renderIdle(); else renderInfo();
 }
 
 async function flyTo(cc, { mystery = false } = {}) {
   if (!S.trip) startTrip();
-  if (S.trip.tickets <= 0) return;
   const c = byCC[cc];
   toast(mystery ? 'Checking the airwaves at a secret destination…' : `Checking the airwaves over ${c.name}…`, { ms: 2500 });
   const list = await api.getStations(cc);
-  if (list === null) { toast('The radio directory is unreachable right now. Your ticket is safe. Try again in a moment.', { ms: 5000 }); return false; }
-  if (!list.length) { if (!mystery) toast(`No playable live streams in ${c.name} right now. Ticket not used.`, { ms: 4500 }); return false; }
+  if (list === null) { toast('The radio directory is unreachable right now. Try again in a moment.', { ms: 5000 }); return false; }
+  if (!list.length) { if (!mystery) toast(`No playable live streams in ${c.name} right now. Try somewhere else, or come back later.`, { ms: 4500 }); return false; }
   const n = store.stationsPerDial();
   const stations = api.pickStations(list, n, collectedSet());
   const from = S.trip.current ? S.trip.current.cc : (S.trip.legs[S.trip.legs.length - 1] || null);
-  S.trip.tickets -= 1;
   S.trip.legs.push(cc);
+  if (!mystery) noteVisit(cc);
   S.trip.current = { cc, mystery, revealed: !mystery, guesses: [], guessedRight: false, stations, freqs: assignFrequencies(stations.length), lock: {}, dead: {}, found: {}, stamped: [], landedAt: new Date().toISOString() };
   store.save();
   if (app.tuner) { app.tuner.destroy(); app.tuner = null; }
@@ -632,6 +700,7 @@ async function flyTo(cc, { mystery = false } = {}) {
   renderHeader(); renderMap();
   if (!mystery && (!isPhone() || app.tab === 'map')) await app.map.flight(from, cc);
   showTuner();
+  if (S.trip.legs.length === CONFIG.SUGGEST_HOME_AFTER) setTimeout(() => toast(`${CONFIG.SUGGEST_HOME_AFTER} stops on this trip! Head home whenever you like to see it all together. Or keep going.`, { ms: 6000 }), 2500);
   return true;
 }
 
@@ -650,10 +719,9 @@ async function mysteryFlight() {
 
 function endTripPrompt() {
   const t = S.trip; if (!t) return;
-  if (t.tickets > 0) {
-    confirmBox('Head home?', `You still have ${t.tickets} unused ticket${t.tickets > 1 ? 's' : ''}. Everything you stamped stays in your passport either way.`, 'Head home', 'Keep traveling')
-      .then(ok => ok && endTrip());
-  } else endTrip();
+  if (!t.legs.length) return endTrip();
+  confirmBox('Head home?', `This wraps up trip ${t.number} (${stopsText(t.legs.length)}) and shows what you collected. Everything you stamped stays in your passport.`, 'Head home', 'Keep traveling')
+    .then(ok => ok && endTrip());
 }
 
 function endTrip() {
@@ -716,6 +784,7 @@ function buildTuner() {
     isFav: st => app.fav.has('stations', st.uuid),
     onFav: st => app.fav.toggle('stations', stationFav(st)),
     onSong: st => songMoment(st),
+    onShare: st => shareStation(st),
     onTuned: () => {},
     onDead: async (st, idx) => {
       api.markOffAir(st.uuid);
@@ -803,6 +872,7 @@ function startGuess() {
   };
 }
 function reveal() {
+  noteVisit(S.trip.current.cc);
   if (app.tuner) app.tuner.setExplorer(false);
   loadPlace(S.trip.current);
   renderInfo();
@@ -931,7 +1001,6 @@ function openShop() {
       const pips = max > 1 ? h('div.pips', Array.from({ length: max }, (_, i) => h('span.pip' + (i < lvl ? '.on' : '')))) : null;
       body.append(item(u.icon, u.name, u.desc, u.costs[lvl], lvl >= max ? (max > 1 ? 'Maxed' : true) : false, () => {
         S.upgrades[id]++; toast(`${u.name} acquired!`, {});
-        if (S.trip && id === 'tickets') { S.trip.tickets++; S.trip.ticketsMax++; }
         if (app.tuner && id === 'scanner') app.tuner.o.scanner = true;
       }, pips));
     }
@@ -1029,6 +1098,7 @@ function loadPassport(data) {
   S = store.replaceState(data);
   setTempUnit(S.settings.units); applyTheme();
   buildLayout();
+  noticeRefund();
   return S;
 }
 sync.hooks({
@@ -1140,8 +1210,15 @@ function storageLine() {
 }
 
 // ── boot ─────────────────────────────────────────────────────
+/** Once, for anyone who had bought the Frequent Flyer Card before tickets went away. */
+function noticeRefund() {
+  if (!S.ticketRefund) return;
+  const n = S.ticketRefund; delete S.ticketRefund; store.save(); renderHeader();
+  setTimeout(() => toast(`Travel tickets are gone: fly as much as you like. Your Frequent Flyer Card is refunded: +${fmt(n)} mi.`, { ms: 7000 }), 1200);
+}
 function boot() {
   buildLayout();
+  noticeRefund();
   sync.check();
   const rec = sync.recoveryFromUrl();
   if (rec) setTimeout(() => {
@@ -1164,7 +1241,17 @@ function boot() {
   if (since >= 5 && age > CONFIG.BACKUP_REMINDER_DAYS) {
     setTimeout(() => toast(`${since} stamps since your last backup. Settings → Export passport keeps them safe.`, { ms: 6000 }), 1500);
   }
-  // first-time hint
+  // opened from a friend's shared station
+  const shared = new URLSearchParams(location.search).get('s');
+  if (shared) {
+    history.replaceState(null, '', location.pathname + location.hash);
+    setTimeout(() => sharedLanding(shared), 300);
+    return;
+  }
+  welcome();
+}
+/** First-time hint. */
+function welcome() {
   if (!S.postcards.length && !S.trip) {
     setTimeout(() => {
       const m = modal([

@@ -4,7 +4,7 @@
 // ─────────────────────────────────────────────────────────────
 const CONFIG = {
   // Trips
-  BASE_TICKETS: 5,            // tickets per trip before upgrades
+  SUGGEST_HOME_AFTER: 8,      // after this many stops a trip gently suggests heading home (never forced)
   BASE_STATIONS_PER_DIAL: 8,  // stations on the dial before upgrades (each visit draws a fresh set)
 
   // Tuner
@@ -56,7 +56,6 @@ const CONFIG = {
 
 // Upgrades bought with miles. `costs` has one entry per level.
 const UPGRADES = {
-  tickets:  { name: 'Frequent Flyer Card', desc: '+1 travel ticket per trip', icon: '🎫', costs: [300, 650, 1100, 1700, 2600] },
   dial:     { name: 'Wider Dial',          desc: '+1 station on every dial', icon: '📻', costs: [250, 550, 950, 1500] },
   scanner:  { name: 'Band Scanner',        desc: 'Faint marks show where unfound stations sit on the dial, with their genre tags', icon: '🔍', costs: [500] },
   ferry:    { name: 'Night Ferry',         desc: 'Shades the map where it is currently night, and marks night-time countries', icon: '🌙', costs: [350] },

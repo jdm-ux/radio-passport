@@ -106,7 +106,7 @@ export class WorldMap {
 
   update(o) {
     Object.assign(this.opts, o);
-    const { regions, visited, featured, holidays, night, current, mode } = this.opts;
+    const { regions, visited, featured, holidays, night, current, mode, wanted } = this.opts;
     this.svg.classList.toggle('guess-mode', mode === 'guess');
     const now = new Date();
     for (const c of COUNTRIES) {
@@ -120,6 +120,7 @@ export class WorldMap {
         e.classList.toggle('is-night', night && mode !== 'guess' && isNightAt(c.lat, c.lng, now));
         e.classList.toggle('wrong', mode === 'guess' && this.opts.guessed.includes(c.cc));
         e.classList.toggle('picked', this.opts.picked === c.cc);
+        e.classList.toggle('wanted', !!wanted && wanted.has(c.cc) && mode !== 'guess');
       }
     }
     this.gNight.setAttribute('d', night && mode !== 'guess' ? nightPath(now) : '');

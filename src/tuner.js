@@ -108,6 +108,7 @@ export class Tuner {
     this.knob = h('div.knob', { tabindex: 0, 'aria-label': 'Tuning knob: drag or scroll' }, h('div.knob-grip'), h('div.knob-dot'));
     this.favBtn = h('button.btn.icon.fav-btn', { title: 'Favorite this station', 'aria-label': 'Favorite this station', on: { click: () => { const st = this.target; if (st) { this.o.onFav(st); this._render(); } } } }, icon('heart'));
     this.songBtn = h('button.btn.icon', { title: 'What\'s this song? Log the moment', 'aria-label': 'What\'s this song?', on: { click: () => { const st = this.target; if (st) this.o.onSong(st); } } }, icon('note'));
+    this.shareBtn = h('button.btn.icon', { title: 'Share this station with a friend', 'aria-label': 'Share this station', on: { click: () => { const st = this.target; if (st && this.o.onShare) this.o.onShare(st); } } }, icon('share'));
     this.stampBtn = h('button.btn.stamp-btn', { disabled: true, on: { click: () => this._stamp() } }, h('span.stamp-label', 'Stamp'), this.stampSub = h('span.stamp-sub'));
     const seekL = h('button.btn.icon.seek', { title: 'Previous found station ( [ )', 'aria-label': 'Previous found station', on: { click: () => this.seek(-1) } }, icon('prev'));
     const seekR = h('button.btn.icon.seek', { title: 'Next found station ( ] )', 'aria-label': 'Next found station', on: { click: () => this.seek(1) } }, icon('next'));
@@ -115,7 +116,7 @@ export class Tuner {
     this.deck = h('div.deck',
       h('div.knob-wrap', this.knob, h('div.knob-label', 'Tuning')),
       this.stampBtn,
-      h('div.deck-btns', seekL, this.favBtn, this.songBtn, seekR),
+      h('div.deck-btns', seekL, this.favBtn, this.shareBtn, this.songBtn, seekR),
       h('p.deck-hint', 'Stations are hidden. Turn slowly and listen: the static thins and a whistle rises as you get close. Hold the needle on a station until the lock fills, then stamp it.'));
 
     this.presetEls = o.stations.map((st, i) => h('button.preset', { on: { click: () => this.seekTo(i) } }));
@@ -429,6 +430,7 @@ export class Tuner {
     const playing = st && this.tuned === st && (status === 'live' || status === 'buffering');
     this.songBtn.disabled = !playing;
     this.favBtn.disabled = !playing || o.explorer;
+    this.shareBtn.disabled = !playing || o.explorer;
     const fav = st && o.isFav(st);
     this.favBtn.classList.toggle('on', !!fav);
 

@@ -91,9 +91,7 @@ select, input[type="search"], textarea { font: inherit; color: var(--text); back
 .menu .btn.icon { width: 34px; min-width: 34px; }
 .top-right { margin-left: auto; display: flex; align-items: center; gap: 14px; }
 .tickets-wrap { display: flex; align-items: center; gap: 8px; }
-.tickets { display: flex; gap: 3px; }
-.ticket { display: block; width: 8px; height: 16px; background: var(--accent); }
-.ticket.used { background: var(--line); }
+.trip-stops { font-family: var(--mono); font-size: .8rem; color: var(--text); white-space: nowrap; }
 .no-trip { font-family: var(--mono); font-size: .75rem; color: var(--dim); }
 .miles { font-family: var(--mono); font-weight: 600; font-size: 1rem; display: inline-flex; align-items: baseline; gap: .3em; color: var(--accent); background: transparent; border: 1px solid var(--line-2); border-radius: var(--r); padding: .4rem .7rem; cursor: pointer; }
 [data-theme="light"] .miles { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
@@ -195,7 +193,7 @@ select, input[type="search"], textarea { font: inherit; color: var(--text); back
 .stamp-btn:hover { border-color: var(--text); }
 .stamp-btn:disabled { opacity: 1; background: transparent; color: var(--dim); border-color: var(--line-2); }
 .stamp-sub { font-family: var(--mono); font-size: .8rem; letter-spacing: 0; font-weight: 400; }
-.deck-btns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.deck-btns { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .deck-btns .btn { width: auto; min-width: 0; }
 .fav-btn.on { color: var(--hot); }
 .fav-btn.on .ic path { fill: currentColor; }
@@ -238,6 +236,7 @@ select, input[type="search"], textarea { font: inherit; color: var(--text); back
 .region-chip { font-family: var(--cond); font-weight: 600; font-size: .85rem; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; background: transparent; color: var(--dim); border: 1px solid var(--line); border-radius: var(--r); padding: .4rem .6rem; cursor: pointer; }
 .region-chip:hover { color: var(--text); border-color: var(--line-2); }
 .region-chip.locked { opacity: .55; border-style: dashed; }
+.sets-chip.on { color: var(--bg); background: var(--accent); border-color: var(--accent); }
 .map-box { position: relative; flex: 1; min-height: 0; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--sea); }
 .worldmap { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .worldmap.dragging { cursor: grabbing; }
@@ -252,11 +251,14 @@ select, input[type="search"], textarea { font: inherit; color: var(--text); back
 .country.holiday { stroke-dasharray: 3 2; }
 .country.current { fill: var(--current); }
 .country.picked { stroke: var(--text); stroke-width: 2.5px; }
+.country.wanted { fill: color-mix(in srgb, var(--accent) 55%, var(--land)); }
+.country.wanted:hover { fill: color-mix(in srgb, var(--accent) 75%, var(--land)); }
 .country.is-night { filter: brightness(.82); }
 .country.dot { fill: var(--dot); stroke: var(--sea); stroke-width: 1.5px; }
 .country.dot.locked { fill: var(--locked); stroke: var(--sea); }
 .country.dot.visited { fill: var(--visited); }
 .country.dot.current { fill: var(--current); }
+.country.dot.wanted { fill: var(--accent); }
 .country.dot.picked { stroke: var(--text); stroke-width: 2px; }
 [data-theme="light"] .country.dot { fill: var(--land); stroke: #fff; }
 [data-theme="light"] .country.dot.visited { fill: var(--visited); }
@@ -848,3 +850,22 @@ form.sync-box .text-input { flex: 1 1 200px; }
   body.dial-right[data-tab="radio"] .tune-hint { left: auto; right: 92px; margin-left: 14px; }
   body.dial-right .tune-hint::before { left: auto; right: -8px; border-right: 0; border-left: 8px solid var(--accent); }
 }
+
+/* fly card: sets that want this country */
+.fly-sets { margin: 4px 0 10px; }
+.fly-set-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.fly-set { display: inline-flex; align-items: center; gap: 5px; font-size: .82rem; border: 1px solid var(--line); border-radius: var(--r); padding: 3px 8px; }
+.suggest-home { color: var(--text); }
+/* passport: countries + still wanted */
+.want-list { display: flex; flex-direction: column; gap: 12px; }
+.want-head { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+.want-chips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.want-chip { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: .8rem; color: inherit; background: transparent; border: 1px dashed var(--line-2); border-radius: var(--r); padding: 3px 7px; cursor: pointer; }
+.want-chip:hover { border-style: solid; }
+/* shared station landing */
+.shared-label { font-family: var(--mono); font-size: .68rem; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin-bottom: 8px; }
+.shared-art { aspect-ratio: 2 / 1; max-height: 28vh; width: 100%; overflow: hidden; border-radius: var(--r); margin-bottom: 12px; background: var(--panel-2); }
+.shared-art > * { width: 100%; height: 100%; object-fit: cover; }
+.shared-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.shared-actions .btn.primary { flex: 1 1 100%; justify-content: center; }
+.shared-actions .btn:not(.primary):not(.heart) { flex: 1; justify-content: center; }

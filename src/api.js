@@ -90,6 +90,14 @@ async function rb(path) {
   throw lastErr || new Error('All Radio Browser mirrors failed');
 }
 
+/** One station by its Radio Browser id (for shared links). null if it's gone or the id is bad. */
+export async function getStationByUuid(uuid) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uuid || '')) return null;
+  const list = await rb('/json/stations/byuuid/' + uuid);
+  const s = (list || [])[0];
+  return s && s.url_resolved ? normStation(s) : null;
+}
+
 const PLAYLIST_EXT = /\.(m3u8|m3u|pls|asx|xspf|ram|smil)(\?|$)/i;
 const probe = typeof Audio !== 'undefined' ? new Audio() : null;
 function codecPlayable(codec) {

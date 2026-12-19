@@ -87,14 +87,14 @@ export const SETS = [
   { id: 'med', name: 'Mediterranean Arc', icon: '⛵', group: 'Routes', reward: 450, desc: 'Spain, France, Italy, Greece, Croatia, Malta and Cyprus', ...countries(['ES', 'FR', 'IT', 'GR', 'HR', 'MT', 'CY']) },
   { id: 'east-asia', name: 'East Asia Loop', icon: '🏮', group: 'Routes', reward: 400, desc: 'Japan, South Korea, China, Taiwan and Mongolia', ...countries(['JP', 'KR', 'CN', 'TW', 'MN']) },
   { id: 'silk-road', name: 'Silk Road', icon: '🐫', group: 'Routes', reward: 500, desc: 'Türkiye, Iran, Uzbekistan, Kazakhstan and China', ...countries(['TR', 'IR', 'UZ', 'KZ', 'CN']) },
-  { id: 'island-hopper', name: 'Island Hopper', icon: '🏝️', group: 'Routes', reward: 400, desc: '6 island nations', ...distinct(6, p => ISLANDS.includes(p.cc) ? [p.cc] : [], cc => cc) },
+  { id: 'island-hopper', place: 'spot', name: 'Island Hopper', icon: '🏝️', group: 'Routes', reward: 400, desc: '6 island nations', ...distinct(6, p => ISLANDS.includes(p.cc) ? [p.cc] : [], cc => cc) },
 
   // Regions
-  { id: 'grand-tour', name: 'The Grand Tour', icon: '🎩', group: 'Regions', reward: 600, desc: '15 European countries', ...distinct(15, p => p.region === 'europe' ? [p.cc] : [], cc => cc) },
-  { id: 'latin-rhythms', name: 'Latin Rhythms', icon: '💃', group: 'Regions', reward: 450, desc: '5 South American countries', ...distinct(5, p => p.region === 'southamerica' ? [p.cc] : [], cc => cc) },
-  { id: 'africa', name: 'Savanna Skywave', icon: '🦒', group: 'Regions', reward: 450, desc: '5 African countries', ...distinct(5, p => p.region === 'africa' ? [p.cc] : [], cc => cc) },
-  { id: 'oceania', name: 'Pacific Drift', icon: '🌊', group: 'Regions', reward: 350, desc: '3 countries in Oceania', ...distinct(3, p => p.region === 'oceania' ? [p.cc] : [], cc => cc) },
-  { id: 'world', name: 'Around the World', icon: '🌍', group: 'Regions', reward: 1000, desc: 'Stamps from 7 different world regions', ...distinct(7, p => [p.region], r => (REGIONS[r] || {}).name || r) },
+  { id: 'grand-tour', place: 'area', name: 'The Grand Tour', icon: '🎩', group: 'Regions', reward: 600, desc: '15 European countries', ...distinct(15, p => p.region === 'europe' ? [p.cc] : [], cc => cc) },
+  { id: 'latin-rhythms', place: 'area', name: 'Latin Rhythms', icon: '💃', group: 'Regions', reward: 450, desc: '5 South American countries', ...distinct(5, p => p.region === 'southamerica' ? [p.cc] : [], cc => cc) },
+  { id: 'africa', place: 'area', name: 'Savanna Skywave', icon: '🦒', group: 'Regions', reward: 450, desc: '5 African countries', ...distinct(5, p => p.region === 'africa' ? [p.cc] : [], cc => cc) },
+  { id: 'oceania', place: 'area', name: 'Pacific Drift', icon: '🌊', group: 'Regions', reward: 350, desc: '3 countries in Oceania', ...distinct(3, p => p.region === 'oceania' ? [p.cc] : [], cc => cc) },
+  { id: 'world', place: 'area', name: 'Around the World', icon: '🌍', group: 'Regions', reward: 1000, desc: 'Stamps from 7 different world regions', ...distinct(7, p => [p.region], r => (REGIONS[r] || {}).name || r) },
   { id: 'fifty', name: 'Fifty Flags', icon: '🚩', group: 'Regions', reward: 1500, desc: 'Stations from 50 countries', ...distinct(50, p => [p.cc], cc => cc) },
 
   // Specials
@@ -147,6 +147,22 @@ export function setProgress(set, postcards) {
     ? { filled: true, label: set.label ? set.label(vals[i]) : String(vals[i]), cc: /^[A-Z]{2}$/.test(vals[i]) ? vals[i] : null }
     : { filled: false });
   return { have, need: set.need, slots, done: vals.length >= set.need };
+}
+
+/** Unfinished sets that a stamp from this country would move on. A list of named countries counts only
+ *  while this country is still an empty slot; a set of distinct countries or regions counts only when
+ *  this country (or its region) is new to it. Fifty Flags is left out: every new country helps it.
+ *  With spotOnly, only sets that point at particular countries (named lists, island nations), which
+ *  is what the map's Sets filter shows. Says nothing about how many stations a country has. */
+export function setsWanting(postcards, { spotOnly = false } = {}) {
+  const open = SETS.filter(set => set.id !== 'fifty' && (set.kind === 'countries' || (set.place && (!spotOnly || set.place === 'spot'))) && !setProgress(set, postcards).done);
+  const seen = new Map(open.map(set => [set.id, new Set(set.kind === 'countries' ? postcards.map(p => p.cc) : postcards.flatMap(p => set.values(p)))]));
+  return (cc, region) => open.filter(set => {
+    const got = seen.get(set.id);
+    if (set.kind === 'countries') return set.list.includes(cc) && !got.has(cc);
+    const vals = set.values({ cc, region, languages: [], genres: [] });
+    return vals.length > 0 && vals.some(v => !got.has(v));
+  });
 }
 
 /** Sets that are now complete but weren't recorded yet. */

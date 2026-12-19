@@ -2,9 +2,10 @@
 import { SETS, setProgress, GENRE_LABEL, cap } from './sets.js';
 import { INKS, COVERS, REGIONS, CONFIG } from './config.js';
 import { getState } from './store.js';
-import { h, fmt, flag, modal, temp } from './ui.js';
+import { h, fmt, flag, modal, temp, icon } from './ui.js';
 import { audio } from './audio.js';
 import { byCC } from './map.js';
+import { COUNTRIES } from './worlddata.js';
 
 const RARITY_MARK = { common: '●', uncommon: '◆', rare: '★', legendary: '✶' };
 
@@ -43,7 +44,7 @@ function placeholderArt(p) {
     h('div.ph-sun'), h('div.ph-hills'), h('div.ph-title', 'Greetings from'), h('div.ph-country', p.country || c.name || p.cc));
 }
 
-function artBlock(p, cls = '') {
+export function artBlock(p, cls = '') {
   if (!p.art || !p.art.image) return placeholderArt(p);
   const img = h('img.art-img' + cls, { src: p.art.image, alt: p.art.title || 'Artwork', loading: 'lazy' });
   img.onerror = () => img.replaceWith(placeholderArt(p));
@@ -145,6 +146,7 @@ export function renderPostcardFull(p, { animateStamp = false } = {}) {
     h('div.pf-actions',
       h('button.btn', { on: { click: () => app && app.replay(p) } }, '▶ Play live'),
       heart('stations', () => ({ id: p.uuid, name: p.name, url: p.url, cc: p.cc, state: p.state, homepage: p.homepage || '' }), 'Favorite'),
+      h('button.btn.ghost', { on: { click: () => app && app.shareStation(p) } }, icon('share'), ' Share'),
       p.homepage ? h('a.btn.ghost', { href: p.homepage, target: '_blank', rel: 'noopener' }, 'Station website') : null,
       h('span.dim.small', `✦ ${p.miles} mi`)),
   );
@@ -158,12 +160,12 @@ export function openPostcard(p) {
 }
 
 // ── album book ───────────────────────────────────────────────
-const TABS = [['id', 'Identity'], ['sets', 'Sets'], ['cards', 'Postcards'], ['art', 'Gallery'], ['favs', 'Favorites']];
+const TABS = [['id', 'Identity'], ['sets', 'Sets'], ['places', 'Countries'], ['cards', 'Postcards'], ['art', 'Gallery'], ['favs', 'Favorites']];
 export function openAlbum() {
   const S = getState();
-  const pages = buildPages(S);
-  let idx = 0; // index of the left page in the spread
   const single = () => window.innerWidth < 900;
+  const pages = buildPages(S, !single());
+  let idx = 0; // index of the left page in the spread
   const left = h('div.page.pg-left'), right = h('div.page.pg-right');
   const book = h('div.book', left, h('div.spine'), right);
   const pageNo = h('span.page-no');
@@ -216,8 +218,10 @@ export function openAlbum() {
 
 function blank() { return h('div.page-inner.blank', h('div.watermark', '✈')); }
 
-function buildPages(S) {
-  const pages = [];
+/** With spreads (two pages side by side), each section starts on a left page, so its tab opens on it. */
+function buildPages(S, spreads = false) {
+  const list = [];
+  const pages = { push: pg => { const last = list[list.length - 1]; if (spreads && last && last.kind !== pg.kind && list.length % 2) list.push({ kind: last.kind, render: blank }); list.push(pg); } };
   pages.push({ kind: 'id', render: () => idPage(S) });
   pages.push({ kind: 'id', render: () => honorsPage(S) });
   // set pages: 3 per page, grouped
@@ -226,6 +230,12 @@ function buildPages(S) {
     const chunk = SETS.slice(i, i + perPage);
     pages.push({ kind: 'sets', render: () => setsPage(S, chunk, i / perPage + 1, Math.ceil(SETS.length / perPage)) });
   }
+  // countries: where you've been (latest first), then where your unfinished sets still want you
+  const places = countryRows(S), perPlaces = 8;
+  for (let i = 0; i < Math.max(1, places.length); i += perPlaces) {
+    pages.push({ kind: 'places', render: () => countriesPage(S, places.slice(i, i + perPlaces), i / perPlaces, Math.max(1, Math.ceil(places.length / perPlaces)), places.length) });
+  }
+  pages.push({ kind: 'places', render: () => wantedPage(S) });
   // postcard pages, newest first, 4 per page
   const cards = [...S.postcards].reverse();
   if (!cards.length) pages.push({ kind: 'cards', render: () => h('div.page-inner', h('h2.page-title', 'Postcards'), h('p.dim.center.empty', 'Your postcards will gather here. Fly somewhere, find a broadcast, and stamp it.')) });
@@ -245,7 +255,45 @@ function buildPages(S) {
   pages.push({ kind: 'favs', render: () => favArtPage(S) });
   pages.push({ kind: 'favs', render: () => favPlacesPage(S) });
   pages.push({ kind: 'favs', render: () => songLogPage(S) });
-  return pages;
+  return list;
+}
+
+// ── countries pages ─────────────────────────────────────────
+// Deliberately says nothing about how many stations a country has: what's left to find stays a surprise.
+function sinceText(iso) {
+  const days = Math.floor((Date.now() - new Date(iso)) / 864e5);
+  return days < 1 ? 'today' : days < 2 ? 'yesterday' : days < 14 ? `${days} days ago` : days < 60 ? `${Math.round(days / 7)} weeks ago` : new Date(iso).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+}
+function countryRows(S) {
+  const stamps = {}; for (const p of S.postcards) stamps[p.cc] = (stamps[p.cc] || 0) + 1;
+  return Object.entries(S.visits || {}).filter(([cc, v]) => byCC[cc] && v.last)
+    .map(([cc, v]) => ({ cc, last: v.last, stamps: stamps[cc] || 0, min: Math.round(((S.listen || {})[cc] || 0) / 60) }))
+    .sort((a, b) => (b.last > a.last ? 1 : -1));
+}
+const toMap = (e, cc) => { const app = window.radioPassport; e.target.closest('.modal').querySelector('.modal-x').click(); app.showPlace(cc); };
+function countriesPage(S, rows, n, total, count) {
+  return h('div.page-inner', h('h2.page-title', 'Countries', h('span.dim', count ? ` · ${count} visited${total > 1 ? ` · page ${n + 1} of ${total}` : ''}` : '')),
+    rows.length ? h('div.fav-list', rows.map(r => h('button.fav-row.country-row', { on: { click: e => toMap(e, r.cc) } },
+      flag(r.cc, 28, byCC[r.cc].flag),
+      h('div.fav-text', h('b', byCC[r.cc].name), h('div.dim.small', [`${r.stamps} stamp${r.stamps === 1 ? '' : 's'}`, r.min ? `${r.min} min heard` : null, `last visit ${sinceText(r.last)}`].filter(Boolean).join(' · '))),
+      h('span.dim', '›'))))
+      : empty('Every country you fly to lands here, with when you were last there.'));
+}
+function wantedPage(S) {
+  const open = SETS.filter(set => (set.kind === 'countries' || set.place) && set.id !== 'fifty' && !setProgress(set, S.postcards).done);
+  const got = new Set(S.postcards.map(p => p.cc));
+  const chip = cc => byCC[cc] ? h('button.want-chip', { title: byCC[cc].name, on: { click: e => toMap(e, cc) } }, flag(cc, 20, byCC[cc].flag), h('span', byCC[cc].name)) : null;
+  return h('div.page-inner', h('h2.page-title', 'Still wanted'),
+    h('p.dim.small', 'Where your unfinished sets would like a stamp. On the map, the Sets filter lights these up.'),
+    open.length ? h('div.want-list', open.map(set => {
+      let what;
+      if (set.kind === 'countries') what = h('div.want-chips', set.list.filter(cc => !got.has(cc)).map(chip));
+      else if (set.place === 'spot') {
+        const left = COUNTRIES.filter(c => set.values({ cc: c.cc, region: c.region }).length && !got.has(c.cc)).map(c => c.cc);
+        what = h('div.want-chips', left.slice(0, 10).map(chip), left.length > 10 ? h('span.dim.small', `and ${left.length - 10} more`) : null);
+      } else what = h('div.dim.small', set.desc);
+      return h('div.want', h('div.want-head', h('span.set-icon', set.icon), h('b', set.name)), what);
+    })) : empty('Every set that needs particular places is complete. Wonderful.'));
 }
 
 // ── favorites pages ─────────────────────────────────────────

@@ -45,9 +45,10 @@ Then open <http://localhost:8000>. A local server uses a separate save from doub
 
 ## How to play
 
-1. **Start a trip.** You get 5 travel tickets (more with upgrades).
-2. **Fly.** Click an unlocked country on the map. A flight costs 1 ticket. If the radio directory is
-   down or a country has no playable streams, you keep your ticket.
+1. **Start a trip.** There's no limit on flights: go as far as you like.
+2. **Fly.** Click an unlocked country on the map. Its card shows your stamps there, your last visit
+   and which unfinished sets want a stamp from it (never how many stations a country has: what's left
+   to find stays a surprise).
 3. **Search the band.** Stations are hidden. Turn the knob slowly (drag, scroll, or ← / →, Shift for
    bigger steps). As you get close, the static thins, a whistle rises and the signal needle twitches
    ("A faint carrier wave… warmer"). Land on a station and the static crossfades into the live stream.
@@ -68,12 +69,20 @@ Then open <http://localhost:8000>. A local server uses a separate save from doub
    the air: another station from that country drifts onto the same frequency and starts playing
    (up to twice per frequency). Stations that were dead for you are skipped for the next few days.
    You lose nothing either way.
-7. **Head home** when you're done. You get a trip summary: stamps, miles, set progress.
+7. **Head home** whenever you like. You get a trip summary: stamps, miles, set progress. After 8
+   stops the trip gently suggests it, but you can keep going.
+8. **Share a station.** The share button on the radio (and on postcards) sends a link like
+   `…/radio-passport/?s=<station id>`. It opens on a "postcard from a friend": the station, its city,
+   an artwork, **Play live**, and a button to fly there and start a passport. A friend's link gets you
+   to that country even if its region isn't unlocked yet.
 
 **Progression:** miles (scaled by rarity, plus bonuses for a new country, language, genre,
-featured country or holiday) → **Duty Free**: extra tickets, wider dial, Band Scanner (faint marks
+featured country or holiday) → **Duty Free**: wider dial, Band Scanner (faint marks
 where unfound stations sit, with genre tags), Night Ferry (night shading and markers on the map), Lucky Postmark (+miles), new **regions**
 (Europe and East Asia are open to start), passport **covers** and stamp **inks**.
+**Passport → Countries** lists everywhere you've been, with stamps, minutes heard and your last visit,
+then **Still wanted**: the places your unfinished sets need. The **Sets** chip above the map lights
+those countries up.
 **38 collection sets** (Night Owl, Polyglot, Balkan Circuit, Holiday Crasher, Deep Cut, weather, genre
 and region pages…) each pay out a big miles reward and a special stamp on the Honors page.
 A **featured country** changes daily (same for everyone, seeded by the date). 🎉 marks countries on a
@@ -190,7 +199,7 @@ All in **`js/config.js`**. Edit it and reload the page; no rebuild needed:
 
 | Knob | Default | What it does |
 |---|---|---|
-| `BASE_TICKETS` | 5 | tickets per trip before upgrades |
+| `SUGGEST_HOME_AFTER` | 8 | stops before a trip gently suggests heading home (never forced) |
 | `BASE_STATIONS_PER_DIAL` | 8 | stations on each dial before upgrades |
 | `BACKUP_REMINDER_DAYS` | 14 | days since the last export before a backup reminder (after 5+ new stamps) |
 | `LOCK_SECONDS` | 30 | seconds of live audio before you can stamp |
@@ -249,10 +258,12 @@ npx esbuild@0.24 src/main.js --bundle --format=iife --target=es2020 --outfile=js
 
 **Data model:** the save holds `miles`, `postcards[]` (one per stamp: station, stream URL, place,
 moment, weather, wiki, artwork, rarity, languages, genres), `completedSets`, `upgrades`, `regions`,
-`cosmetics`, `settings`, and the current `trip` (tickets, dial stations, lock progress, dead slots).
+`cosmetics`, `settings`, `visits` (last visit per country), and the current `trip` (stops, dial stations,
+lock progress, dead slots). Saves from before tickets were removed are refunded the miles spent on the
+old Frequent Flyer Card.
 Sets are computed from the postcards, so they can't drift out of sync.
 
-**Game loop:** start trip → fly (ticket) → fetch real stations → random pick of N playable ones on the
+**Game loop:** start trip → fly → fetch real stations → random pick of N playable ones on the
 dial → tune (static ↔ stream crossfade) → lock → stamp (fetch weather / local time / wiki / art /
 holiday, compute miles, check sets) → … → head home → summary.
 
@@ -276,8 +287,8 @@ To keep the game key-free, country facts come from the bundled
 from), and capital coordinates come from Open-Meteo's keyless geocoder.
 
 Every API is cached (localStorage plus memory) and wrapped in timeouts. Any of them can be down and the
-game keeps working with less decoration. If Radio Browser itself is unreachable, flights simply don't
-use a ticket.
+game keeps working with less decoration. If Radio Browser itself is unreachable, the flight just
+doesn't happen and you can try again.
 
 To regenerate `src/worlddata.js` (run `tools/gen-world.js`) you'd need the `world-atlas`, `world-countries` and `topojson-client`
 npm packages. The game doesn't need this.

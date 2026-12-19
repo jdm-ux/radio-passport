@@ -41,6 +41,7 @@ export function flag(cc, size = 40, emoji = '') {
 
 // Line icons (24px grid, drawn with currentColor). A fresh element per call.
 const ICONS = {
+  share: '<path d="M12 3v12M7.5 7.5L12 3l4.5 4.5"/><path d="M6 11H5v10h14V11h-1"/>',
   heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
   note: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
   prev: '<path d="M11 6l-6 6 6 6M19 6l-6 6 6 6"/>',

@@ -3,6 +3,10 @@ import { CONFIG, REGIONS } from './config.js';
 
 const KEY = 'radioPassport.v1';
 const SAVE_VERSION = 1;
+// Travel tickets are gone (fly as much as you like). Anyone who bought the Frequent Flyer Card gets
+// back every mile they spent on it.
+const FREQUENT_FLYER_COSTS = [300, 650, 1100, 1700, 2600];
+
 
 function defaults() {
   return {
@@ -12,7 +16,7 @@ function defaults() {
     milesLifetime: 0,
     postcards: [],                 // every stamp ever (see makePostcard in main.js)
     completedSets: {},             // setId -> ISO date completed
-    upgrades: { tickets: 0, dial: 0, scanner: 0, ferry: 0, charm: 0 },
+    upgrades: { dial: 0, scanner: 0, ferry: 0, charm: 0 },
     regions: Object.keys(REGIONS).filter(r => REGIONS[r].start),
     cosmetics: { cover: 'navy', ink: 'red', ownedCovers: ['navy'], ownedInks: ['red'] },
     settings: { volume: 0.7, muted: false, explorer: false, units: 'F', installHintDismissed: false, theme: 'auto', syncHintDismissed: false, dialSide: 'right', tuneHintSeen: false },
@@ -22,7 +26,8 @@ function defaults() {
     songLog: [],                   // "What's this song?" moments
     gallery: [],                   // artworks earned by listening (see earnArt in main.js)
     listen: {},                    // cc -> seconds of live radio heard from that country
-    listenArt: {},                 // cc -> artworks earned there by listening
+    listenArt: {},
+    visits: {},                    // cc -> { last: ISO date, count } for every country you've flown to                 // cc -> artworks earned there by listening
     lastExport: null,              // ISO date of the last backup file
     stampsAtExport: 0,
     tripCount: 0,
@@ -45,6 +50,19 @@ function load() {
 
 function migrate(s) {
   const d = defaults();
+  if (s.upgrades && s.upgrades.tickets !== undefined) {
+    const refund = FREQUENT_FLYER_COSTS.slice(0, s.upgrades.tickets).reduce((a, b) => a + b, 0);
+    if (refund) { s.miles = (s.miles || 0) + refund; s.ticketRefund = refund; }
+    delete s.upgrades.tickets;
+  }
+  if (s.trip) { delete s.trip.tickets; delete s.trip.ticketsMax; }
+  if (!s.visits) { // older saves: rebuild from the stamps
+    s.visits = {};
+    for (const p of s.postcards || []) {
+      const v = s.visits[p.cc] || (s.visits[p.cc] = { last: p.heardAt, count: 0 });
+      v.count++; if (p.heardAt > v.last) v.last = p.heardAt;
+    }
+  }
   // shallow-fill any keys added in later versions
   for (const k of Object.keys(d)) if (s[k] === undefined) s[k] = d[k];
   for (const k of Object.keys(d.upgrades)) if (s.upgrades[k] === undefined) s.upgrades[k] = 0;
@@ -151,6 +169,5 @@ export function resetPassport() {
 }
 
 // Derived helpers
-export const ticketsPerTrip = () => CONFIG.BASE_TICKETS + state.upgrades.tickets;
 export const stationsPerDial = () => CONFIG.BASE_STATIONS_PER_DIAL + state.upgrades.dial;
 export const hasRegion = r => state.regions.includes(r);
