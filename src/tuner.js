@@ -117,7 +117,7 @@ export class Tuner {
       h('div.knob-wrap', this.knob, h('div.knob-label', 'Tuning')),
       this.stampBtn,
       h('div.deck-btns', seekL, this.favBtn, this.shareBtn, this.songBtn, seekR),
-      h('p.deck-hint', 'Stations are hidden. Turn slowly and listen: the static thins and a whistle rises as you get close. Hold the needle on a station until the lock fills, then stamp it.'));
+      h('p.deck-hint', 'Stations are hidden. Turn slowly and listen: the static thins and a whistle rises as you get close. Hold the needle on a station until the lock fills, then stamp it. The lock keeps filling while you look around the map or your passport.'));
 
     this.presetEls = o.stations.map((st, i) => h('button.preset', { on: { click: () => this.seekTo(i) } }));
     this.presets = h('div.presets', h('div.presets-head', h('span', 'On this dial'), this.presetCount = h('span')), h('div.preset-list', this.presetEls));
@@ -327,10 +327,11 @@ export class Tuner {
       this._lastMedia = mt;
       if (flowing && this.closeness >= CONFIG.LOCK_MIN_SIGNAL) {
         const before = this.o.lock[st.uuid] || 0;
-        this.o.lock[st.uuid] = Math.min(CONFIG.LOCK_SECONDS, before + Math.min(dt, 0.6));
+        this.o.lock[st.uuid] = Math.min(CONFIG.LOCK_SECONDS, before + Math.min(dt, 1.2)); // 1.2: browsers tick hidden tabs once a second
         if (before < CONFIG.LOCK_SECONDS && this.o.lock[st.uuid] >= CONFIG.LOCK_SECONDS) this.o.onChange && this.o.onChange();
       }
     }
+    this.o.onLockTick && this.o.onLockTick(st && st === this.target && audio.station === st && audio.status !== 'paused' ? st : null);
     this._render();
   }
 

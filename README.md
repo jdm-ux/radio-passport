@@ -56,6 +56,10 @@ Then open <http://localhost:8000>. A local server uses a separate save from doub
    dial, and ◀◀ ▶▶ (`[` / `]`) hop between the ones you've found.
 4. **Lock the signal.** Fine-tune until the needle swings right. The lock meter only fills when you're
    tuned in precisely ("Weak signal · fine-tune to lock" means you're close), over ~30 s of real audio.
+   The lock keeps filling while the station plays and you look around the map or the passport: a bar
+   under the Radio tab (phones) and a chip in the now-playing bar show it, and a note says when it's
+   ready to stamp. The first landing on a computer shows a three-step tour (band, lock, stamp); phones
+   get a one-time note beside the band.
 5. **Stamp it.** You get a postcard with the station, city, a Wikipedia blurb, a public-domain artwork
    and a snapshot of the moment ("Heard 2:14 a.m. local · fog · 39 °F"). Click **ⓘ About this artwork**
    for the artist, date, medium, dimensions, museum notes, and why that piece was chosen.

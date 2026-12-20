@@ -117,12 +117,56 @@ function tuneHint() {
   const done = () => { S.settings.tuneHintSeen = true; store.save(); hint.remove(); document.removeEventListener('pointerdown', done, true); };
   const hint = h('div.tune-hint', { role: 'note' },
     h('b', 'Drag the band to tune'),
-    h('p', 'Slide your thumb up or down the scale. Go slowly: the static thins and a whistle rises as you get close to a station.'),
+    h('p', 'Slide your thumb up or down the scale. Go slowly: the static thins and a whistle rises as you get close to a station. Once you\'re on one, the lock keeps filling even while you look at the map.'),
     h('button.btn.small-btn', 'Got it'));
   app.bandSlot.closest('.console').append(hint);
   setTimeout(() => document.addEventListener('pointerdown', done, true), 300); // not the tap that opened the tab
 }
 phoneMQ.addEventListener && phoneMQ.addEventListener('change', () => setTab(app.tab));
+
+/** First landing on a computer: three short notes pointing at the band, the lock meter and the
+ *  stamp button. Skippable, shown once. Players who already have stamps just hear the news about
+ *  the lock filling in the background. */
+function deskTour() {
+  if (isPhone() || !app.tuner || S.settings.deskTourSeen || document.querySelector('.tour')) return;
+  if (S.postcards.length) {
+    S.settings.deskTourSeen = true; store.save();
+    if (!S.settings.bgLockNews) { S.settings.bgLockNews = true; store.save(); setTimeout(() => toast('New: once you\'re on a station, the lock keeps filling while you look around the map or your passport.', { ms: 7000 }), 1500); }
+    return;
+  }
+  const steps = [
+    { el: '.c-band .band', title: 'Tune the band', text: 'Stations are hidden somewhere on this scale. Drag it, turn the knob, scroll, or use ← and →. Go slowly: the static thins and a whistle rises as you get close.' },
+    { el: '.display .meters', title: 'Hold it to lock', text: `Stay on a station for ${CONFIG.LOCK_SECONDS} seconds of real listening and the lock fills. It keeps filling while you look around the map or your passport.` },
+    { el: '.deck .stamp-btn', title: 'Stamp it', text: 'When the lock is full, stamp the station into your passport. Then fly anywhere you like: there\'s no limit.' },
+  ];
+  let i = 0;
+  const box = h('div.tour', { role: 'dialog', 'aria-label': 'Quick tour' });
+  const finish = () => { S.settings.deskTourSeen = true; S.settings.bgLockNews = true; store.save(); box.remove(); window.removeEventListener('resize', place); };
+  const place = () => {
+    const t = document.querySelector(steps[i].el); if (!t) return finish();
+    const r = t.getBoundingClientRect(), w = Math.min(320, innerWidth - 24);
+    const below = r.bottom + 14 + 170 < innerHeight;
+    box.style.width = w + 'px';
+    box.style.left = Math.max(12, Math.min(innerWidth - w - 12, r.left + r.width / 2 - w / 2)) + 'px';
+    box.style.top = below ? (r.bottom + 12) + 'px' : '';
+    box.style.bottom = below ? '' : (innerHeight - r.top + 12) + 'px';
+    box.classList.toggle('above', !below);
+    box.style.setProperty('--arrow', Math.max(16, Math.min(w - 16, r.left + r.width / 2 - parseFloat(box.style.left))) + 'px');
+    document.querySelectorAll('.tour-target').forEach(e => e.classList.remove('tour-target'));
+    t.classList.add('tour-target');
+  };
+  const show = () => {
+    const s = steps[i], last = i === steps.length - 1;
+    box.replaceChildren(h('div.tour-step', `${i + 1} of ${steps.length}`), h('b', s.title), h('p', s.text),
+      h('div.tour-btns',
+        last ? null : h('button.btn.ghost.small-btn', { on: { click: () => { document.querySelectorAll('.tour-target').forEach(e => e.classList.remove('tour-target')); finish(); } } }, 'Skip'),
+        h('button.btn.primary.small-btn', { on: { click: () => { if (last) { document.querySelectorAll('.tour-target').forEach(e => e.classList.remove('tour-target')); finish(); } else { i++; show(); } } } }, last ? 'Got it' : 'Next')));
+    place();
+  };
+  document.body.append(box);
+  window.addEventListener('resize', place);
+  show();
+}
 
 function renderHeader() {
   app.milesEl.textContent = fmt(S.miles);
@@ -154,6 +198,35 @@ function renderIdle() {
   app.presetSlot.replaceChildren(h('div.presets', h('div.presets-head', h('span', 'On this dial'), h('span', '')),
     h('div.preset-list', Array.from({ length: store.stationsPerDial() }, () => h('button.preset.unfound', { disabled: true }, h('span.p-freq', '— —'), h('span.p-name', 'Empty'), h('span.p-state', ''))))));
   renderInfo();
+}
+
+// ── locking while you look around ────────────────────────────
+// The lock keeps filling while the station plays and you browse the map or the passport. Show it:
+// a bar under the Radio tab on phones, a chip in the now-playing bar, and a note when it's ready.
+let lockPrev = '';
+function lockAway(st) {
+  const cur = S.trip && S.trip.current;
+  let state = 'none', sec = 0;
+  if (st && cur && !cur.stamped.includes(st.uuid)) {
+    sec = cur.lock[st.uuid] || 0;
+    state = sec >= CONFIG.LOCK_SECONDS ? 'ready' : sec > 0 ? 'locking' : 'none';
+  }
+  const key = st ? st.uuid + ':' + state : '';
+  const tab = app.tabs && app.tabs.querySelector('[data-tab=radio]');
+  document.body.classList.toggle('lock-away', state !== 'none');
+  if (tab) { tab.dataset.lock = state; tab.style.setProperty('--lock', Math.min(1, sec / CONFIG.LOCK_SECONDS)); }
+  if (app.lockChip) {
+    app.lockChip.classList.toggle('hidden', state === 'none');
+    app.lockChip.classList.toggle('ready', state === 'ready');
+    app.lockChip.textContent = state === 'ready' ? (isPhone() ? 'Ready to stamp' : 'Locked · ready to stamp') : isPhone() ? `Lock ${Math.floor(sec)}/${CONFIG.LOCK_SECONDS}s` : `Locking ${Math.floor(sec)} / ${CONFIG.LOCK_SECONDS} s`;
+  }
+  if (key === lockPrev) return;
+  const away = isPhone() ? app.tab !== 'radio' : !!document.querySelector('.modal-back');
+  if (state === 'ready' && st && lockPrev === st.uuid + ':locking' && away) {
+    const hidden = cur.mystery && !cur.revealed;
+    toast(`${hidden ? 'The mystery station' : st.name} is locked in. Stamp it when you're back at the radio.`, { ms: 5000 });
+  }
+  lockPrev = key;
 }
 
 // ── now playing bar ──────────────────────────────────────────
@@ -191,7 +264,8 @@ function buildNowBar() {
     }
   });
   const sources = h('button.linkish.np-sources', { on: { click: openCredits } }, 'Sources');
-  return h('footer.nowbar', lamp, flagBox, h('div.np-text', name, sub), h('div.np-controls', stop, mute, vol, sources));
+  app.lockChip = h('span.np-lock.hidden');
+  return h('footer.nowbar', { on: { click: e => { if (isPhone() && app.tab !== 'radio' && !e.target.closest('button,input')) setTab('radio'); } } }, lamp, flagBox, h('div.np-text', name, sub), app.lockChip, h('div.np-controls', stop, mute, vol, sources));
 }
 function openCredits() {
   const a = (href, t) => h('a', { href, target: '_blank', rel: 'noopener' }, t);
@@ -785,6 +859,7 @@ function buildTuner() {
     onFav: st => app.fav.toggle('stations', stationFav(st)),
     onSong: st => songMoment(st),
     onShare: st => shareStation(st),
+    onLockTick: st => lockAway(st),
     onTuned: () => {},
     onDead: async (st, idx) => {
       api.markOffAir(st.uuid);
@@ -806,6 +881,7 @@ function buildTuner() {
   app.tuner.setActive(!isPhone() || app.tab === 'radio');
   renderInfo();
   tuneHint();
+  setTimeout(deskTour, 2600); // after the landing flight and the first toasts
   // persist lock progress now and then
   clearInterval(app._saveLoop);
   app._saveLoop = setInterval(() => { if (S.trip && S.trip.current) store.save(); }, 5000);
